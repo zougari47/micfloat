@@ -13,6 +13,10 @@ use std::io::{self, Write};
 use std::os::fd::{AsRawFd, FromRawFd};
 use std::path::PathBuf;
 
+/// The name the desktop knows the app by. There has to be an installed desktop
+/// file with this name: see `packaging/linux`.
+const APP_ID: &str = "com.alpha.micfloat.native";
+
 /// Where installed data such as speech models lives.
 pub fn data_dir() -> Option<PathBuf> {
     base_dir("XDG_DATA_HOME", ".local/share")

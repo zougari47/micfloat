@@ -21,9 +21,12 @@ use wayland_client::protocol::wl_registry::WlRegistry;
 use wayland_client::{Connection, Dispatch, Proxy, QueueHandle};
 use wayland_protocols_plasma::keystate::client::org_kde_kwin_keystate::{self, OrgKdeKwinKeystate};
 
+use crate::timing;
+
 const SERVICE: &str = "org.freedesktop.portal.Desktop";
 const OBJECT: &str = "/org/freedesktop/portal/desktop";
 const INTERFACE: &str = "org.freedesktop.portal.RemoteDesktop";
+const REGISTRY: &str = "org.freedesktop.host.portal.Registry";
 const CALL_TIMEOUT: Duration = Duration::from_secs(10);
 
 const KEYBOARD: u32 = 1;
@@ -66,6 +69,7 @@ impl Keyboard {
     /// user has answered the desktop's question.
     pub fn open() -> Result<Self, String> {
         let bus = Channel::get_private(BusType::Session).map_err(|error| error.to_string())?;
+        register(&bus);
 
         let created = request(&bus, "CreateSession", |call, mut options| {
             options.insert("session_handle_token".into(), text("micfloat"));
@@ -124,6 +128,25 @@ impl Keyboard {
             .send_with_reply_and_block(call, CALL_TIMEOUT)
             .map(drop)
             .map_err(|error| format!("could not press a key: {error}"))
+    }
+}
+
+/// Tells the portal which app this is. Otherwise it guesses from how the program
+/// was launched, and a permission given to one way of launching it does not
+/// count for the others.
+///
+/// This has to come before all other portal calls. It fails where the portal is
+/// too old or the app's desktop file is not installed, which leaves the guess.
+fn register(bus: &Channel) {
+    let registered = Message::new_method_call(SERVICE, OBJECT, REGISTRY, "Register")
+        .map(|call| call.append2(super::APP_ID, PropMap::new()))
+        .and_then(|call| {
+            bus.send_with_reply_and_block(call, CALL_TIMEOUT)
+                .map_err(|error| error.to_string())
+        });
+    match registered {
+        Ok(_) => timing::mark("app registered"),
+        Err(error) => timing::mark(&format!("app not registered: {error}")),
     }
 }
 

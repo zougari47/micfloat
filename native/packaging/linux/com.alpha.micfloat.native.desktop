@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=MicFloat
+GenericName=Dictation
+Comment=Speak, and paste the words into the app you are using
+# The desktop portal ignores this file unless it finds the program: use the full
+# path if the program is not in a directory such as /usr/bin.
+Exec=micfloat-native
+Icon=audio-input-microphone
+Terminal=false
+StartupNotify=false
+Categories=Utility;Accessibility;
+Keywords=speech;voice;transcribe;microphone;
