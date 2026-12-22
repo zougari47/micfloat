@@ -8,11 +8,28 @@ use crate::settings_window::{Message, widgets};
 pub const PAGE: Page = Page {
     name: "General",
     view,
-    controls: &[],
+    controls: &[toggle_paste],
 };
 
-fn view(_: &Settings, look: Look, _: Option<usize>) -> Element<'static, Message> {
+fn toggle_paste(settings: &mut Settings) {
+    settings.paste_automatically = !settings.paste_automatically;
+}
+
+fn view(settings: &Settings, look: Look, focus: Option<usize>) -> Element<'static, Message> {
     widgets::page(vec![
+        widgets::heading(look, "Dictation"),
+        widgets::card(
+            look,
+            vec![widgets::switch_row(
+                look,
+                "Paste automatically",
+                "Puts the text straight into the app you are using. \
+                 When off, the text is only copied.",
+                settings.paste_automatically,
+                focus == Some(0),
+                toggle_paste,
+            )],
+        ),
         widgets::heading(look, "Shortcut"),
         widgets::card(
             look,

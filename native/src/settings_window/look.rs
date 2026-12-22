@@ -29,13 +29,18 @@ pub struct Look {
     pub muted: Color,
     /// Text that matters least, such as the version.
     pub faint: Color,
-    /// Under the pointer.
+    /// Under the pointer, in the sidebar and in a card.
     pub name_hover: Color,
+    pub row_hover: Color,
     /// Behind the name of the open page.
     pub chosen: Color,
     /// Around what the keyboard is on.
     pub focus: Color,
     pub error: Color,
+    pub switch_on: Color,
+    pub switch_off: Color,
+    pub knob_on: Color,
+    pub knob_off: Color,
 }
 
 /// The font for all text: the given family, or else the system's sans serif.
@@ -60,9 +65,14 @@ impl Look {
                 muted: Color::from_rgb8(0xa8, 0xa0, 0x92),
                 faint: Color::from_rgb8(0x7d, 0x76, 0x6b),
                 name_hover: Color::from_rgb8(0x24, 0x23, 0x20),
+                row_hover: Color::from_rgb8(0x32, 0x2f, 0x2c),
                 chosen: Color::from_rgb8(0x2f, 0x2d, 0x2a),
                 focus: Color::from_rgb8(0xe3, 0xa8, 0x62),
                 error: Color::from_rgb8(0xff, 0x7b, 0x72),
+                switch_on: Color::from_rgb8(0xf4, 0xee, 0xdf),
+                switch_off: Color::from_rgb8(0x4a, 0x45, 0x3f),
+                knob_on: Color::from_rgb8(0x24, 0x22, 0x20),
+                knob_off: Color::from_rgb8(0xc4, 0xbc, 0xad),
             }
         } else {
             Self {
@@ -75,9 +85,14 @@ impl Look {
                 muted: Color::from_rgb8(0x70, 0x68, 0x5c),
                 faint: Color::from_rgb8(0x9a, 0x91, 0x82),
                 name_hover: Color::from_rgb8(0xea, 0xe2, 0xd0),
+                row_hover: Color::from_rgb8(0xf6, 0xf1, 0xe6),
                 chosen: Color::from_rgb8(0xe0, 0xd8, 0xc7),
                 focus: Color::from_rgb8(0xb8, 0x74, 0x2e),
                 error: Color::from_rgb8(0xc0, 0x2b, 0x2b),
+                switch_on: Color::from_rgb8(0x2b, 0x27, 0x22),
+                switch_off: Color::from_rgb8(0xcf, 0xc3, 0xa9),
+                knob_on: Color::from_rgb8(0xff, 0xfd, 0xf7),
+                knob_off: Color::from_rgb8(0xff, 0xfd, 0xf7),
             }
         }
     }
@@ -131,6 +146,20 @@ impl Look {
             background: Some(self.line.into()),
             snap: true,
             ..container::Style::default()
+        }
+    }
+
+    /// A row of a card that can be clicked.
+    pub fn row(&self, status: button::Status) -> button::Style {
+        let background = match status {
+            button::Status::Hovered | button::Status::Pressed => Some(self.row_hover.into()),
+            _ => None,
+        };
+        button::Style {
+            background,
+            text_color: self.ink,
+            border: border::rounded(ROW_RADIUS),
+            ..button::Style::default()
         }
     }
 

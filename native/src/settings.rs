@@ -10,9 +10,20 @@ const HEADER: &str = "# MicFloat settings. The Settings window writes this file.
 
 /// A missing key gets its default and an unknown key is ignored, so files
 /// from older and newer versions both load.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
-pub struct Settings {}
+pub struct Settings {
+    /// Paste the text into the focused app. If false it is only copied.
+    pub paste_automatically: bool,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            paste_automatically: true,
+        }
+    }
+}
 
 impl Settings {
     /// Never fails: without a usable file these are the defaults.
@@ -114,7 +125,18 @@ mod tests {
         let dir = dir("missing");
         let settings = Settings::load_from(&dir.join("micfloat/settings.toml"));
         assert_eq!(settings, Settings::default());
+        assert!(settings.paste_automatically);
         assert!(names(&dir).is_empty());
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_missing_key_gets_its_default() {
+        let dir = dir("empty");
+        let path = dir.join("settings.toml");
+        fs::write(&path, "# nothing chosen yet\n").unwrap();
+        assert_eq!(Settings::load_from(&path), Settings::default());
+        assert_eq!(names(&dir), ["settings.toml"]);
         fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -122,17 +144,18 @@ mod tests {
     fn an_unknown_key_is_ignored() {
         let dir = dir("unknown");
         let path = dir.join("settings.toml");
-        let text = "from_the_future = 3\n\n[more]\nwords = [\"a\"]\n";
+        let text = "from_the_future = 3\npaste_automatically = false\n\n[more]\nwords = [\"a\"]\n";
         fs::write(&path, text).unwrap();
-        assert_eq!(Settings::load_from(&path), Settings::default());
+        assert!(!Settings::load_from(&path).paste_automatically);
         assert_eq!(names(&dir), ["settings.toml"]);
         fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
     fn a_broken_file_gives_the_defaults_and_is_kept_aside() {
-        let broken: [(&str, &[u8]); 2] = [
-            ("syntax", b"from_the_future = = 3"),
+        let broken: [(&str, &[u8]); 3] = [
+            ("syntax", b"paste_automatically = = false"),
+            ("type", b"paste_automatically = \"no\"\n"),
             ("not-text", &[0xff, 0xfe, 0x00]),
         ];
         for (name, text) in broken {
@@ -151,13 +174,17 @@ mod tests {
         let dir = dir("round-trip");
         // The directory does not exist yet.
         let path = dir.join("micfloat/settings.toml");
+        let settings = Settings {
+            paste_automatically: false,
+        };
+        settings.save_to(&path).unwrap();
+        assert_eq!(Settings::load_from(&path), settings);
         Settings::default().save_to(&path).unwrap();
         assert_eq!(Settings::load_from(&path), Settings::default());
-        // Saving over an older file works too.
-        Settings::default().save_to(&path).unwrap();
         // No temporary file is left behind.
         assert_eq!(names(&dir.join("micfloat")), ["settings.toml"]);
-        assert!(fs::read_to_string(&path).unwrap().starts_with('#'));
+        let text = fs::read_to_string(&path).unwrap();
+        assert!(text.starts_with('#') && text.contains("paste_automatically = true"));
         fs::remove_dir_all(&dir).unwrap();
     }
 }

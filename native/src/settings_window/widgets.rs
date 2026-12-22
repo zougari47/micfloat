@@ -1,11 +1,13 @@
 //! The parts that pages are built from.
 
 use iced::widget::canvas::{self, Canvas, Frame, Path};
-use iced::widget::{Space, column, container, row, text};
+use iced::widget::{Space, button, column, container, row, text};
 use iced::{Element, Length, Point, Rectangle, Renderer, Size, Theme, mouse};
 
 use super::Message;
 use super::look::{self, Look};
+use super::switch::Switch;
+use crate::settings::Settings;
 
 type Part = Element<'static, Message>;
 
@@ -42,6 +44,30 @@ pub fn card(look: Look, rows: Vec<Part>) -> Part {
         .padding(5)
         .width(Length::Fill)
         .style(move |_| look.card())
+        .into()
+}
+
+/// A setting that is on or off. `focused` draws the keyboard's ring.
+pub fn switch_row(
+    look: Look,
+    label: &'static str,
+    help: &'static str,
+    on: bool,
+    focused: bool,
+    change: fn(&mut Settings),
+) -> Part {
+    let words = column![
+        text(label).font(look.medium()),
+        text(help).size(look::SMALL).color(look.muted).line_height(1.45),
+    ]
+    .spacing(3)
+    .width(Length::Fill);
+    let switch = Switch { on, focused, look }.into_element();
+    button(row![words, switch].spacing(16).align_y(iced::Center))
+        .width(Length::Fill)
+        .padding([10, 12])
+        .on_press(Message::Change(change))
+        .style(move |_, status| look.row(status))
         .into()
 }
 

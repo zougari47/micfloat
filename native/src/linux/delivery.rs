@@ -27,16 +27,21 @@ pub enum Outcome {
 /// Everything a paste needs, set up while the user is still talking.
 pub struct Delivery {
     clipboard: Result<Clipboard, String>,
-    keyboard: Receiver<Result<Keyboard, String>>,
+    /// Absent when the user wants the text copied only.
+    keyboard: Option<Receiver<Result<Keyboard, String>>>,
 }
 
 impl Delivery {
-    pub fn prepare() -> Self {
-        let (sender, keyboard) = mpsc::channel();
-        thread::spawn(move || {
-            let opened = Keyboard::open();
-            timing::mark("paste permission answered");
-            let _ = sender.send(opened);
+    /// Without `paste` the desktop is never asked for the right to press keys.
+    pub fn prepare(paste: bool) -> Self {
+        let keyboard = paste.then(|| {
+            let (sender, keyboard) = mpsc::channel();
+            thread::spawn(move || {
+                let opened = Keyboard::open();
+                timing::mark("paste permission answered");
+                let _ = sender.send(opened);
+            });
+            keyboard
         });
         Self {
             clipboard: Clipboard::open(),
@@ -44,13 +49,16 @@ impl Delivery {
         }
     }
 
-    /// Pastes the text or, if that is not possible, leaves it on the clipboard.
-    /// `on_question` is called when the desktop first has to ask the user.
+    /// Pastes the text or, if that is not possible or not wanted, leaves it on
+    /// the clipboard. `on_question` is called when the desktop first has to ask
+    /// the user.
     pub fn deliver(mut self, text: &str, on_question: impl Fn()) -> Result<Outcome, String> {
-        match self.paste(text, on_question) {
-            Ok(true) => return Ok(Outcome::Pasted),
-            Ok(false) => return Ok(Outcome::Copied),
-            Err(reason) => eprintln!("micfloat-native: copied instead of pasted: {reason}"),
+        if let Some(keyboard) = self.keyboard.take() {
+            match self.paste(text, &keyboard, on_question) {
+                Ok(true) => return Ok(Outcome::Pasted),
+                Ok(false) => return Ok(Outcome::Copied),
+                Err(reason) => eprintln!("micfloat-native: copied instead of pasted: {reason}"),
+            }
         }
         let copied = self
             .clipboard
@@ -61,12 +69,17 @@ impl Delivery {
     }
 
     /// Returns false if no app read the text, which then stays on the clipboard.
-    fn paste(&mut self, text: &str, on_question: impl Fn()) -> Result<bool, String> {
+    fn paste(
+        &mut self,
+        text: &str,
+        keyboard: &Receiver<Result<Keyboard, String>>,
+        on_question: impl Fn(),
+    ) -> Result<bool, String> {
         let clipboard = self.clipboard.as_mut().map_err(|error| error.clone())?;
-        let keyboard = match self.keyboard.recv_timeout(PORTAL_TIMEOUT) {
+        let keyboard = match keyboard.recv_timeout(PORTAL_TIMEOUT) {
             Err(RecvTimeoutError::Timeout) => {
                 on_question();
-                let answer = self.keyboard.recv_timeout(ANSWER_TIMEOUT);
+                let answer = keyboard.recv_timeout(ANSWER_TIMEOUT);
                 thread::sleep(FOCUS_RETURN);
                 answer
             }

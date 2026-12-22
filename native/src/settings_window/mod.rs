@@ -3,6 +3,7 @@
 
 mod look;
 mod pages;
+mod switch;
 mod widgets;
 
 use std::sync::Mutex;
@@ -27,6 +28,8 @@ const SIDEBAR_WIDTH: f32 = 196.0;
 pub enum Message {
     /// A click on a page name.
     Open(usize),
+    /// A click on a control.
+    Change(fn(&mut Settings)),
     Key(keyboard::Event),
     /// The Settings were started again.
     Launched,
@@ -118,6 +121,10 @@ impl State {
             Message::Open(page) => {
                 self.page = page;
                 self.focus = None;
+            }
+            Message::Change(change) => {
+                self.focus = None;
+                self.change(change);
             }
             Message::Key(keyboard::Event::KeyPressed { key, modifiers, .. }) => match key {
                 Key::Named(Named::Tab) => self.move_focus(!modifiers.shift()),

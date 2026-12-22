@@ -12,6 +12,7 @@ use crate::linux::delivery::{Delivery, Outcome};
 use crate::linux::pill::Update;
 use crate::listen::Listener;
 use crate::meter::Level;
+use crate::settings::Settings;
 use crate::timing;
 use crate::transcribe::Worker;
 
@@ -40,6 +41,7 @@ struct Failure {
 /// the end. Returns false after an error, which has then been shown.
 pub fn run(
     model_dir: PathBuf,
+    settings: Settings,
     level: Arc<Level>,
     sender: Sender<Event>,
     events: Receiver<Event>,
@@ -49,7 +51,7 @@ pub fn run(
         // Fails only when the pill is already gone.
         let _ = pill.unbounded_send(update);
     };
-    let result = dictate(model_dir, level, sender, events, &show);
+    let result = dictate(model_dir, settings, level, sender, events, &show);
     match &result {
         Ok(None) => {}
         Ok(Some(notice)) => {
@@ -69,6 +71,7 @@ pub fn run(
 /// Returns what the user should be told at the end, if anything.
 fn dictate(
     model_dir: PathBuf,
+    settings: Settings,
     level: Arc<Level>,
     sender: Sender<Event>,
     events: Receiver<Event>,
@@ -88,7 +91,7 @@ fn dictate(
     })
     .map_err(|error| no_mic(format!("could not open the microphone: {error}")))?;
     timing::mark("mic opened");
-    let delivery = Delivery::prepare();
+    let delivery = Delivery::prepare(settings.paste_automatically);
 
     let mut listener = Listener::new(recorder.sample_rate());
 

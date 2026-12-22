@@ -22,6 +22,7 @@ use linux::{clipboard, clipboard_server, keyboard, pill};
 use listen::Listener;
 use meter::Level;
 use session::Event;
+use settings::Settings;
 use transcribe::Transcriber;
 
 fn main() {
@@ -75,9 +76,12 @@ fn dictate() -> Result<i32, String> {
     let (updates, pill_updates) = iced::futures::channel::mpsc::unbounded();
     let session = {
         let model_dir = model_dir()?;
+        let settings = Settings::load();
         let level = level.clone();
         let events = events.clone();
-        std::thread::spawn(move || session::run(model_dir, level, events, receiver, updates))
+        std::thread::spawn(move || {
+            session::run(model_dir, settings, level, events, receiver, updates)
+        })
     };
 
     let finish = events.clone();
@@ -99,7 +103,7 @@ fn dictate() -> Result<i32, String> {
 }
 
 fn paste_stdin() -> Result<i32, String> {
-    let delivery = Delivery::prepare();
+    let delivery = Delivery::prepare(Settings::load().paste_automatically);
     let text = std::io::read_to_string(std::io::stdin()).map_err(|error| error.to_string())?;
     let outcome = delivery.deliver(&text, || eprintln!("waiting for permission to paste"))?;
     eprintln!("{outcome:?}");
