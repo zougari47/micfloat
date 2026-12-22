@@ -1,0 +1,23 @@
+[package]
+name = "micfloat-native"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[dependencies]
+iced = { version = "0.14", default-features = false, features = ["tiny-skia", "canvas", "thread-pool", "wayland"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+iced_layershell = { version = "0.19", default-features = false }
+# Not used directly. iced_layershell 0.19 does not compile with later betas,
+# which cargo would otherwise pick.
+winit-common = { version = "=0.31.0-beta.2", default-features = false }
+winit-core = { version = "=0.31.0-beta.2", default-features = false }
+
+# Kept light on memory on purpose: builds must fit an 8 GB laptop.
+[profile.release]
+lto = false
+codegen-units = 16
+panic = "abort"
+strip = true
