@@ -9,13 +9,26 @@ pub const BARS: usize = 16;
 const REST: f32 = 0.12;
 const ATTACK: f32 = 0.035;
 const DECAY: f32 = 0.22;
-/// Loudness mapped to an empty and to a full bar, in dBFS.
-const QUIET_DB: f32 = -52.0;
-const LOUD_DB: f32 = -16.0;
+/// Loudness of a full bar, in dBFS.
+const LOUD_DB: f32 = -18.0;
+/// Bars stay still below this, however quiet the room is.
+const QUIET_DB: f32 = -50.0;
+/// How far above the room noise a sound must be to move the bars.
+const ABOVE_ROOM_DB: f32 = 10.0;
+/// The least distance between a still and a full bar, for noisy rooms.
+const MIN_RANGE_DB: f32 = 12.0;
+/// What a mic that delivers only zeros measures.
+const NO_SOUND_DB: f32 = -100.0;
 
-/// The latest mic loudness, written by the audio callback and read by the pill.
-#[derive(Default)]
+/// The latest mic loudness in dBFS, written by the audio callback and read by
+/// the pill.
 pub struct Level(AtomicU32);
+
+impl Default for Level {
+    fn default() -> Self {
+        Self(AtomicU32::new(NO_SOUND_DB.to_bits()))
+    }
+}
 
 impl Level {
     pub fn set_from(&self, samples: &[f32]) {
@@ -27,14 +40,43 @@ impl Level {
     }
 }
 
-/// Loudness of a block of samples, from 0 (quiet) to 1 (loud speech).
+/// Loudness of a block of samples in dBFS.
 fn loudness(samples: &[f32]) -> f32 {
     if samples.is_empty() {
-        return 0.0;
+        return NO_SOUND_DB;
     }
     let power = samples.iter().map(|s| s * s).sum::<f32>() / samples.len() as f32;
-    let db = 10.0 * power.max(1e-10).log10();
-    ((db - QUIET_DB) / (LOUD_DB - QUIET_DB)).clamp(0.0, 1.0)
+    (10.0 * power.log10()).max(NO_SOUND_DB)
+}
+
+/// Learns how loud the room is without anyone speaking.
+#[derive(Default)]
+struct Room(Option<f32>);
+
+impl Room {
+    /// The first sound may already be speech, so it counts as room noise only
+    /// up to here.
+    const LOUDEST_START_DB: f32 = -38.0;
+    /// Speech pauses often enough to undo this rise.
+    const RISE_DB_PER_SECOND: f32 = 3.0;
+    const FALL_SECONDS: f32 = 0.1;
+
+    /// Returns how loud a voice is, from 0 (only the room) to 1 (loud speech).
+    fn voice(&mut self, db: f32, dt: f32) -> f32 {
+        // Zeros are a mic that is starting or muted, not a quiet room.
+        if db <= NO_SOUND_DB {
+            return 0.0;
+        }
+        let room = self.0.get_or_insert(db.min(Self::LOUDEST_START_DB));
+        if db < *room {
+            *room += (db - *room) * (1.0 - (-dt / Self::FALL_SECONDS).exp());
+        } else {
+            *room = (*room + Self::RISE_DB_PER_SECOND * dt).min(db);
+        }
+        let still = (*room + ABOVE_ROOM_DB).max(QUIET_DB);
+        let full = LOUD_DB.max(still + MIN_RANGE_DB);
+        ((db - still) / (full - still)).clamp(0.0, 1.0)
+    }
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -47,6 +89,7 @@ pub enum Motion {
 pub struct Bars {
     heights: [f32; BARS],
     time: f32,
+    room: Room,
 }
 
 impl Default for Bars {
@@ -54,6 +97,7 @@ impl Default for Bars {
         Self {
             heights: [REST; BARS],
             time: 0.0,
+            room: Room::default(),
         }
     }
 }
@@ -67,11 +111,14 @@ impl Bars {
     pub fn advance(&mut self, elapsed: Duration, motion: Motion, level: &Level) {
         let dt = elapsed.as_secs_f32().min(0.1);
         self.time += dt;
-        let level = level.get();
+        let voice = match motion {
+            Motion::Voice => self.room.voice(level.get(), dt),
+            Motion::Rest | Motion::Pulse => 0.0,
+        };
         for (i, height) in self.heights.iter_mut().enumerate() {
             let target = match motion {
                 Motion::Rest => REST,
-                Motion::Voice => REST + (1.0 - REST) * level * variation(i, self.time),
+                Motion::Voice => REST + (1.0 - REST) * voice * variation(i, self.time),
                 Motion::Pulse => {
                     let wave = (self.time * 5.0 - i as f32 * 0.4).sin() * 0.5 + 0.5;
                     REST + 0.28 * wave * wave
@@ -115,6 +162,65 @@ mod tests {
             bars.advance(FRAME, Motion::Voice, &level(0.0));
         }
         assert!(bars.heights().iter().all(|h| (h - REST).abs() < 0.001));
+    }
+
+    /// The tallest bar after each frame, for noise at the given amplitudes.
+    fn play(bars: &mut Bars, amplitudes: impl Iterator<Item = f32>) -> Vec<f32> {
+        amplitudes
+            .enumerate()
+            .map(|(i, amplitude)| {
+                // Blocks of steady noise differ by a few dB.
+                let uneven = [1.0, 0.75, 1.25, 0.85, 1.15][i % 5];
+                bars.advance(FRAME, Motion::Voice, &level(amplitude * uneven));
+                tallest(bars)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn room_noise_does_not_move_the_bars() {
+        for noise in [0.0005, 0.002, 0.005, 0.01] {
+            let mut bars = Bars::default();
+            // Mics often start with a moment of zeros.
+            play(&mut bars, std::iter::repeat_n(0.0, 10));
+            let heights = play(&mut bars, std::iter::repeat_n(noise, 300));
+            assert!(
+                heights.iter().all(|h| (h - REST).abs() < 0.001),
+                "noise {noise}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_noisy_fan_is_learned() {
+        let mut bars = Bars::default();
+        let heights = play(&mut bars, std::iter::repeat_n(0.05, 300));
+        assert!((heights[299] - REST).abs() < 0.001);
+    }
+
+    #[test]
+    fn speech_moves_the_bars_from_the_first_word_to_the_last() {
+        let mut bars = Bars::default();
+        // Words of 0.8 s with short gaps, over room noise, for 30 s.
+        let speech = (0..900).map(|i| if i % 30 < 24 { 0.1 } else { 0.004 });
+        let heights = play(&mut bars, speech);
+        for word in heights.chunks(30) {
+            assert!(word.iter().copied().fold(0.0, f32::max) > 0.4);
+        }
+    }
+
+    #[test]
+    fn a_louder_voice_makes_taller_bars() {
+        let peak = |voice| {
+            let mut bars = Bars::default();
+            play(&mut bars, std::iter::repeat_n(0.002, 30));
+            play(&mut bars, std::iter::repeat_n(voice, 15))
+                .into_iter()
+                .fold(0.0, f32::max)
+        };
+        assert!(peak(0.02) > REST + 0.1);
+        assert!(peak(0.06) > peak(0.02) + 0.1);
+        assert!(peak(0.15) > peak(0.06) + 0.1);
     }
 
     #[test]

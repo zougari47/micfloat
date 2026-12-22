@@ -15,7 +15,7 @@ use iced_layershell::reexport::{Anchor, KeyboardInteractivity, Layer};
 use iced_layershell::settings::{LayerShellSettings, Settings};
 
 use super::color_scheme;
-use crate::meter::{Bars, Level, Motion};
+use crate::meter::{BARS, Bars, Level, Motion};
 use crate::timing;
 
 const WIDTH: f32 = 160.0;
@@ -26,9 +26,8 @@ const FRAME: Duration = Duration::from_millis(33);
 const BAR_WIDTH: f32 = 3.0;
 const BAR_STEP: f32 = 7.0;
 const BAR_MAX_HEIGHT: f32 = 26.0;
-const BARS_LEFT: f32 = 16.0;
 /// The part of the pill, on the right, that cancels when clicked.
-const CANCEL_WIDTH: f32 = 32.0;
+const CANCEL_WIDTH: f32 = 26.0;
 
 /// What the pill is told to show.
 #[derive(Debug, Clone)]
@@ -177,6 +176,8 @@ impl Pill {
 
     fn draw_bars(&self, frame: &mut Frame, bars: &Bars) {
         let middle = frame.height() / 2.0;
+        let width = (BARS - 1) as f32 * BAR_STEP + BAR_WIDTH;
+        let left = (frame.width() - width) / 2.0;
         // Full ink tells the user that the mic is really live.
         let colour = match self.view {
             View::Starting => self.palette.muted,
@@ -185,7 +186,7 @@ impl Pill {
         for (i, height) in bars.heights().iter().enumerate() {
             let height = (height * BAR_MAX_HEIGHT).max(BAR_WIDTH);
             let bar = Path::rounded_rectangle(
-                Point::new(BARS_LEFT + i as f32 * BAR_STEP, middle - height / 2.0),
+                Point::new(left + i as f32 * BAR_STEP, middle - height / 2.0),
                 Size::new(BAR_WIDTH, height),
                 (BAR_WIDTH / 2.0).into(),
             );
@@ -195,12 +196,12 @@ impl Pill {
 
     fn draw_cancel(&self, frame: &mut Frame, hovered: bool) {
         let centre = Point::new(
-            frame.width() - CANCEL_WIDTH / 2.0 - 3.0,
+            frame.width() - CANCEL_WIDTH / 2.0 - 4.0,
             frame.height() / 2.0,
         );
         let mut colour = self.palette.muted;
         if hovered {
-            frame.fill(&Path::circle(centre, 11.0), self.palette.hover);
+            frame.fill(&Path::circle(centre, 9.0), self.palette.hover);
             colour = self.palette.error;
         }
         let arm = 3.5;
@@ -271,7 +272,7 @@ impl canvas::Program<Message> for Pill {
                 };
                 Some(canvas::Action::publish(message).and_capture())
             }
-            // Shows the hover effect while nothing is animated.
+            // Shows and hides the cross while nothing is animated.
             Event::Mouse(mouse::Event::CursorMoved { .. } | mouse::Event::CursorLeft) => {
                 Some(canvas::Action::request_redraw())
             }
@@ -307,7 +308,7 @@ impl canvas::Program<Message> for Pill {
             let height = bounds.height - 2.0 * inset;
             let area = Path::rounded_rectangle(
                 Point::new(inset, inset),
-                Size::new(bounds.width - CANCEL_WIDTH - inset, height),
+                Size::new(bounds.width - 2.0 * inset, height),
                 (height / 2.0).into(),
             );
             frame.fill(&area, self.palette.hover);
@@ -321,10 +322,7 @@ impl canvas::Program<Message> for Pill {
         if let Some((words, color)) = words {
             frame.fill_text(Text {
                 content: words.into(),
-                position: Point::new(
-                    (bounds.width - CANCEL_WIDTH + 10.0) / 2.0,
-                    bounds.height / 2.0,
-                ),
+                position: frame.center(),
                 color,
                 size: Pixels(13.0),
                 align_x: alignment::Horizontal::Center.into(),
@@ -334,7 +332,9 @@ impl canvas::Program<Message> for Pill {
         } else {
             self.draw_bars(&mut frame, &animation.bars);
         }
-        self.draw_cancel(&mut frame, target == Some(Target::Cancel));
+        if cursor.is_over(bounds) {
+            self.draw_cancel(&mut frame, target == Some(Target::Cancel));
+        }
 
         vec![frame.into_geometry()]
     }

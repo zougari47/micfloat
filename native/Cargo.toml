@@ -23,6 +23,10 @@ wayland-protocols-plasma = { version = "0.3", features = ["client"] }
 winit-common = { version = "=0.31.0-beta.2", default-features = false }
 winit-core = { version = "=0.31.0-beta.2", default-features = false }
 
+# Keeps the area around the pill transparent, see vendor/softbuffer/MICFLOAT.md.
+[patch.crates-io]
+softbuffer = { path = "vendor/softbuffer" }
+
 # Kept light on memory on purpose: builds must fit an 8 GB laptop.
 [profile.release]
 lto = false
