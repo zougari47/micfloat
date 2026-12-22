@@ -1,5 +1,6 @@
 //! The pill: a small layer-shell surface that never takes keyboard focus.
 
+use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -25,24 +26,28 @@ const FRAME: Duration = Duration::from_millis(33);
 const BAR_WIDTH: f32 = 3.0;
 const BAR_STEP: f32 = 7.0;
 const BAR_MAX_HEIGHT: f32 = 26.0;
-const BARS_LEFT: f32 = 18.0;
+const BARS_LEFT: f32 = 16.0;
 /// The part of the pill, on the right, that cancels when clicked.
-const CANCEL_WIDTH: f32 = 34.0;
+const CANCEL_WIDTH: f32 = 32.0;
 
 /// What the pill is told to show.
 #[derive(Debug, Clone)]
 pub enum Update {
     Listening,
     Transcribing,
-    Failed(String),
+    /// A few words that are not an error.
+    Notice(&'static str),
+    Failed(&'static str),
     Close,
 }
 
 /// Shows the pill until it is told to close or the user cancels.
-/// Returns true if the user cancelled. Must run on the main thread.
+/// Returns true if the user cancelled. `on_finish` is called when the user
+/// clicks the bars. Must run on the main thread.
 pub fn run(
     updates: UnboundedReceiver<Update>,
     level: Arc<Level>,
+    on_finish: impl Fn() + 'static,
 ) -> Result<bool, iced_layershell::Error> {
     iced_layershell::disable_clipboard();
 
@@ -53,6 +58,7 @@ pub fn run(
     };
     let cancelled = Arc::new(Mutex::new(false));
     let updates = Mutex::new(Some(updates));
+    let on_finish: Rc<dyn Fn()> = Rc::new(on_finish);
     let boot = {
         let cancelled = cancelled.clone();
         move || {
@@ -62,6 +68,7 @@ pub fn run(
                 level: level.clone(),
                 palette,
                 cancelled: cancelled.clone(),
+                on_finish: on_finish.clone(),
             };
             let task = updates.map_or_else(Task::none, |updates| {
                 Task::stream(updates).map(Message::Update)
@@ -98,6 +105,7 @@ pub fn run(
 #[derive(Debug, Clone)]
 enum Message {
     Update(Update),
+    Finish,
     Cancel,
 }
 
@@ -114,7 +122,8 @@ enum View {
     Starting,
     Listening,
     Transcribing,
-    Failed(String),
+    Notice(&'static str),
+    Failed(&'static str),
 }
 
 struct Pill {
@@ -122,6 +131,14 @@ struct Pill {
     level: Arc<Level>,
     palette: Palette,
     cancelled: Arc<Mutex<bool>>,
+    on_finish: Rc<dyn Fn()>,
+}
+
+/// The two parts of the pill that can be clicked.
+#[derive(Clone, Copy, PartialEq)]
+enum Target {
+    Finish,
+    Cancel,
 }
 
 impl Pill {
@@ -129,8 +146,10 @@ impl Pill {
         match message {
             Message::Update(Update::Listening) => self.view = View::Listening,
             Message::Update(Update::Transcribing) => self.view = View::Transcribing,
+            Message::Update(Update::Notice(notice)) => self.view = View::Notice(notice),
             Message::Update(Update::Failed(reason)) => self.view = View::Failed(reason),
             Message::Update(Update::Close) => return iced::exit(),
+            Message::Finish => (self.on_finish)(),
             Message::Cancel => {
                 *self.cancelled.lock().unwrap() = true;
                 return iced::exit();
@@ -144,6 +163,16 @@ impl Pill {
             .width(Length::Fill)
             .height(Length::Fill)
             .into()
+    }
+
+    fn target(&self, bounds: Rectangle, cursor: mouse::Cursor) -> Option<Target> {
+        let position = cursor.position_in(bounds)?;
+        if position.x >= bounds.width - CANCEL_WIDTH {
+            Some(Target::Cancel)
+        } else {
+            // The bars do nothing once the recording is over.
+            matches!(self.view, View::Starting | View::Listening).then_some(Target::Finish)
+        }
     }
 
     fn draw_bars(&self, frame: &mut Frame, bars: &Bars) {
@@ -165,9 +194,14 @@ impl Pill {
     }
 
     fn draw_cancel(&self, frame: &mut Frame, hovered: bool) {
-        let centre = cancel_centre(frame.size());
+        let centre = Point::new(
+            frame.width() - CANCEL_WIDTH / 2.0 - 3.0,
+            frame.height() / 2.0,
+        );
+        let mut colour = self.palette.muted;
         if hovered {
-            frame.fill(&Path::circle(centre, 10.0), self.palette.hover);
+            frame.fill(&Path::circle(centre, 11.0), self.palette.hover);
+            colour = self.palette.error;
         }
         let arm = 3.5;
         let cross = Path::new(|path| {
@@ -178,20 +212,10 @@ impl Pill {
         });
         let stroke = Stroke::default()
             .with_width(1.5)
-            .with_color(self.palette.muted)
+            .with_color(colour)
             .with_line_cap(canvas::LineCap::Round);
         frame.stroke(&cross, stroke);
     }
-}
-
-fn cancel_centre(size: Size) -> Point {
-    Point::new(size.width - CANCEL_WIDTH / 2.0 - 3.0, size.height / 2.0)
-}
-
-fn on_cancel(bounds: Rectangle, cursor: mouse::Cursor) -> bool {
-    cursor
-        .position_in(bounds)
-        .is_some_and(|position| position.x >= bounds.width - CANCEL_WIDTH)
 }
 
 #[derive(Default)]
@@ -220,7 +244,7 @@ impl canvas::Program<Message> for Pill {
                 let motion = match self.view {
                     View::Listening => Motion::Voice,
                     View::Transcribing => Motion::Pulse,
-                    View::Starting | View::Failed(_) => Motion::Rest,
+                    View::Starting | View::Notice(_) | View::Failed(_) => Motion::Rest,
                 };
                 animation.bars.advance(elapsed, motion, &self.level);
 
@@ -236,14 +260,20 @@ impl canvas::Program<Message> for Pill {
                     _ => {}
                 }
                 match self.view {
-                    View::Failed(_) => None,
+                    View::Notice(_) | View::Failed(_) => None,
                     _ => Some(canvas::Action::request_redraw_at(*now + FRAME)),
                 }
             }
-            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))
-                if on_cancel(bounds, cursor) =>
-            {
-                Some(canvas::Action::publish(Message::Cancel).and_capture())
+            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => {
+                let message = match self.target(bounds, cursor)? {
+                    Target::Finish => Message::Finish,
+                    Target::Cancel => Message::Cancel,
+                };
+                Some(canvas::Action::publish(message).and_capture())
+            }
+            // Shows the hover effect while nothing is animated.
+            Event::Mouse(mouse::Event::CursorMoved { .. } | mouse::Event::CursorLeft) => {
+                Some(canvas::Action::request_redraw())
             }
             _ => None,
         }
@@ -271,14 +301,31 @@ impl canvas::Program<Message> for Pill {
             .with_color(self.palette.outline);
         frame.stroke(&shape, stroke);
 
-        if let View::Failed(reason) = &self.view {
+        let target = self.target(bounds, cursor);
+        if target == Some(Target::Finish) {
+            let inset = 5.0;
+            let height = bounds.height - 2.0 * inset;
+            let area = Path::rounded_rectangle(
+                Point::new(inset, inset),
+                Size::new(bounds.width - CANCEL_WIDTH - inset, height),
+                (height / 2.0).into(),
+            );
+            frame.fill(&area, self.palette.hover);
+        }
+
+        let words = match self.view {
+            View::Notice(notice) => Some((notice, self.palette.ink)),
+            View::Failed(reason) => Some((reason, self.palette.error)),
+            _ => None,
+        };
+        if let Some((words, color)) = words {
             frame.fill_text(Text {
-                content: reason.clone(),
+                content: words.into(),
                 position: Point::new(
                     (bounds.width - CANCEL_WIDTH + 10.0) / 2.0,
                     bounds.height / 2.0,
                 ),
-                color: self.palette.error,
+                color,
                 size: Pixels(13.0),
                 align_x: alignment::Horizontal::Center.into(),
                 align_y: alignment::Vertical::Center,
@@ -287,7 +334,7 @@ impl canvas::Program<Message> for Pill {
         } else {
             self.draw_bars(&mut frame, &animation.bars);
         }
-        self.draw_cancel(&mut frame, on_cancel(bounds, cursor));
+        self.draw_cancel(&mut frame, target == Some(Target::Cancel));
 
         vec![frame.into_geometry()]
     }
@@ -298,7 +345,7 @@ impl canvas::Program<Message> for Pill {
         bounds: Rectangle,
         cursor: mouse::Cursor,
     ) -> mouse::Interaction {
-        if on_cancel(bounds, cursor) {
+        if self.target(bounds, cursor).is_some() {
             mouse::Interaction::Pointer
         } else {
             mouse::Interaction::default()

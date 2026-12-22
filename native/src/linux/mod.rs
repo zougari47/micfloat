@@ -1,17 +1,30 @@
 //! Everything that only works on Linux with Wayland.
 
+pub mod clipboard;
+pub mod clipboard_server;
 mod color_scheme;
+pub mod delivery;
 pub mod instance;
+pub mod keyboard;
 pub mod pill;
 
 use std::path::PathBuf;
 
 /// Where installed data such as speech models lives.
 pub fn data_dir() -> Option<PathBuf> {
-    std::env::var_os("XDG_DATA_HOME")
+    base_dir("XDG_DATA_HOME", ".local/share")
+}
+
+/// Where the program remembers things between runs.
+fn state_dir() -> Option<PathBuf> {
+    base_dir("XDG_STATE_HOME", ".local/state")
+}
+
+fn base_dir(variable: &str, default: &str) -> Option<PathBuf> {
+    std::env::var_os(variable)
         .map(PathBuf::from)
         .filter(|dir| dir.is_absolute())
-        .or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join(".local/share")))
+        .or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join(default)))
 }
 
 /// Ends the process at once. The usual exit runs the C++ destructors of the

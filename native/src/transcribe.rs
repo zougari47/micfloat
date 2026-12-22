@@ -1,10 +1,11 @@
 //! Offline speech recognition with Moonshine.
 
+use std::borrow::Cow;
 use std::path::Path;
 
-use sherpa_onnx::{OfflineRecognizer, OfflineRecognizerConfig};
+use sherpa_onnx::{LinearResampler, OfflineRecognizer, OfflineRecognizerConfig};
 
-use crate::audio::Recording;
+use crate::audio::{MODEL_RATE, Recording};
 use crate::split::split;
 
 pub const THREADS: i32 = 2;
@@ -19,6 +20,14 @@ const SILENCE: f32 = 0.004;
 const TRAILING_SILENCE: f32 = 0.6;
 
 pub struct Transcriber(OfflineRecognizer);
+
+/// Why a recording gave no text.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum NoText {
+    NoSamples,
+    Silent,
+    NoWords,
+}
 
 impl Transcriber {
     pub fn load(model_dir: &Path, threads: i32) -> Result<Self, String> {
@@ -40,24 +49,33 @@ impl Transcriber {
             .ok_or_else(|| format!("could not load the model in {}", model_dir.display()))
     }
 
-    /// Returns an empty string if nothing was said.
-    pub fn transcribe(&self, recording: &Recording) -> String {
-        let rate = recording.sample_rate as usize;
-        let texts: Vec<String> = split(&recording.samples, rate)
+    pub fn transcribe(&self, recording: &Recording) -> Result<String, NoText> {
+        if recording.samples.is_empty() {
+            return Err(NoText::NoSamples);
+        }
+        let samples = at_model_rate(recording);
+        let rate = MODEL_RATE as usize;
+        let mut pieces = split(&samples, rate);
+        pieces.retain(|piece| loudest(piece, rate) >= SILENCE);
+        if pieces.is_empty() {
+            return Err(NoText::Silent);
+        }
+        let texts: Vec<String> = pieces
             .into_iter()
-            .filter(|piece| !is_silent(piece, rate))
-            .map(|piece| self.transcribe_piece(piece, recording.sample_rate))
+            .map(|piece| self.transcribe_piece(piece))
             .filter(|text| !text.is_empty())
             .collect();
-        texts.join(" ")
+        if texts.is_empty() {
+            return Err(NoText::NoWords);
+        }
+        Ok(texts.join(" "))
     }
 
-    fn transcribe_piece(&self, samples: &[f32], sample_rate: u32) -> String {
+    fn transcribe_piece(&self, samples: &[f32]) -> String {
         let stream = self.0.create_stream();
-        // Resamples to 16 kHz by itself when needed.
-        stream.accept_waveform(sample_rate as i32, samples);
-        let padding = vec![0.0; (sample_rate as f32 * TRAILING_SILENCE) as usize];
-        stream.accept_waveform(sample_rate as i32, &padding);
+        stream.accept_waveform(MODEL_RATE as i32, samples);
+        let padding = vec![0.0; (MODEL_RATE as f32 * TRAILING_SILENCE) as usize];
+        stream.accept_waveform(MODEL_RATE as i32, &padding);
         self.0.decode(&stream);
         stream
             .get_result()
@@ -65,22 +83,48 @@ impl Transcriber {
     }
 }
 
-fn is_silent(samples: &[f32], sample_rate: usize) -> bool {
-    samples.chunks((sample_rate / 10).max(1)).all(|window| {
-        window.iter().map(|s| s * s).sum::<f32>() < SILENCE.powi(2) * window.len() as f32
-    })
+/// The model would also resample by itself, but it reports that on stderr.
+fn at_model_rate(recording: &Recording) -> Cow<'_, [f32]> {
+    if recording.sample_rate == MODEL_RATE {
+        return Cow::Borrowed(&recording.samples);
+    }
+    let resampler = LinearResampler::create(recording.sample_rate as i32, MODEL_RATE as i32)
+        .expect("sample rates are positive");
+    Cow::Owned(resampler.resample(&recording.samples, true))
+}
+
+/// RMS of the loudest 100 ms.
+pub fn loudest(samples: &[f32], sample_rate: usize) -> f32 {
+    samples
+        .chunks((sample_rate / 10).max(1))
+        .map(|window| (window.iter().map(|s| s * s).sum::<f32>() / window.len() as f32).sqrt())
+        .fold(0.0, f32::max)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::is_silent;
+    use super::*;
 
     #[test]
     fn tells_silence_from_a_short_word() {
         let mut audio = vec![0.001; 16_000 * 3];
-        assert!(is_silent(&audio, 16_000));
-        assert!(is_silent(&[], 16_000));
+        assert!(loudest(&audio, 16_000) < SILENCE);
+        assert_eq!(loudest(&[], 16_000), 0.0);
         audio[20_000..24_000].fill(0.05);
-        assert!(!is_silent(&audio, 16_000));
+        assert!((loudest(&audio, 16_000) - 0.05).abs() < 1e-4);
+    }
+
+    #[test]
+    fn resamples_only_when_needed() {
+        let recording = |sample_rate| Recording {
+            samples: vec![0.1; sample_rate as usize],
+            sample_rate,
+        };
+        assert!(matches!(
+            at_model_rate(&recording(16_000)),
+            Cow::Borrowed(_)
+        ));
+        let length = at_model_rate(&recording(48_000)).len();
+        assert!(length.abs_diff(16_000) < 20, "{length} samples");
     }
 }

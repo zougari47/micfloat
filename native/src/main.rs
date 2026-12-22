@@ -12,8 +12,9 @@ use std::sync::{Arc, mpsc};
 use std::time::Instant;
 
 use audio::Recording;
+use linux::delivery::Delivery;
 use linux::instance::{self, Claim};
-use linux::pill;
+use linux::{clipboard, clipboard_server, keyboard, pill};
 use meter::Level;
 use session::Event;
 use transcribe::Transcriber;
@@ -24,7 +25,13 @@ fn main() {
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     let result = match args[..] {
         [] => dictate(),
+        // For internal use: see `linux::clipboard`.
+        [clipboard::SERVER_ARGUMENT] => {
+            clipboard_server::run();
+            Ok(0)
+        }
         // For testing without a mic.
+        ["paste"] => paste_stdin(),
         ["transcribe", file] => transcribe_file(file, transcribe::THREADS),
         ["transcribe", file, threads] => match threads.parse() {
             Ok(threads) => transcribe_file(file, threads),
@@ -67,23 +74,30 @@ fn dictate() -> Result<i32, String> {
         std::thread::spawn(move || session::run(model_dir, level, events, receiver, updates))
     };
 
-    let cancelled = pill::run(pill_updates, level).map_err(|error| error.to_string())?;
+    let finish = events.clone();
+    let on_finish = move || {
+        let _ = finish.send(Event::Finish);
+    };
+    let cancelled = pill::run(pill_updates, level, on_finish).map_err(|error| error.to_string())?;
     if cancelled {
+        keyboard::settle();
         return Ok(0);
     }
     // Normally the session is over by now. If the compositor removed the pill,
     // stop recording and keep what was said.
     let _ = events.send(Event::Finish);
     match session.join() {
-        Ok(Some(text)) => {
-            if !text.is_empty() {
-                // Not `println!`, which panics if nobody reads the output.
-                let _ = writeln!(std::io::stdout(), "{text}");
-            }
-            Ok(0)
-        }
+        Ok(true) => Ok(0),
         _ => Ok(1),
     }
+}
+
+fn paste_stdin() -> Result<i32, String> {
+    let delivery = Delivery::prepare();
+    let text = std::io::read_to_string(std::io::stdin()).map_err(|error| error.to_string())?;
+    let outcome = delivery.deliver(&text, || eprintln!("waiting for permission to paste"))?;
+    eprintln!("{outcome:?}");
+    Ok(0)
 }
 
 fn transcribe_file(file: &str, threads: i32) -> Result<i32, String> {
@@ -95,7 +109,7 @@ fn transcribe_file(file: &str, threads: i32) -> Result<i32, String> {
     let start = Instant::now();
     let transcriber = Transcriber::load(&model_dir()?, threads)?;
     let loaded = start.elapsed();
-    let text = transcriber.transcribe(&recording);
+    let text = transcriber.transcribe(&recording).unwrap_or_default();
     let transcribed = start.elapsed() - loaded;
     println!("{text}");
     eprintln!(

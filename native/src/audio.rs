@@ -11,7 +11,7 @@ use crate::timing;
 
 /// What the speech model expects. Asking the audio system for it directly
 /// avoids converting later.
-const MODEL_RATE: u32 = 16_000;
+pub const MODEL_RATE: u32 = 16_000;
 /// About 30 ms, so the bars follow the voice closely.
 const MODEL_BUFFER: u32 = 512;
 const OPEN_TIMEOUT: Duration = Duration::from_secs(3);
