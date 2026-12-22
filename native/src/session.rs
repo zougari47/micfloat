@@ -7,13 +7,16 @@ use std::time::{Duration, Instant};
 
 use iced::futures::channel::mpsc::UnboundedSender;
 
-use crate::audio::{MicEvent, Recorder, Recording};
+use crate::audio::{MicEvent, Recorder};
 use crate::linux::delivery::{Delivery, Outcome};
 use crate::linux::pill::Update;
+use crate::listen::Listener;
 use crate::meter::Level;
 use crate::timing;
-use crate::transcribe::{THREADS, Transcriber, loudest};
+use crate::transcribe::Worker;
 
+/// How often new audio is looked at.
+const LISTEN_INTERVAL: Duration = Duration::from_millis(100);
 const MAX_LENGTH: Duration = Duration::from_secs(5 * 60);
 /// How long an opened mic may take to deliver its first samples.
 const MIC_TIMEOUT: Duration = Duration::from_secs(5);
@@ -24,7 +27,7 @@ pub enum Event {
     /// The user is done talking.
     Finish,
     Mic(MicEvent),
-    Model(Result<Transcriber, String>),
+    NoModel(String),
 }
 
 /// An error with the few words that fit in the pill.
@@ -72,10 +75,8 @@ fn dictate(
     show: &impl Fn(Update),
 ) -> Result<Option<&'static str>, Failure> {
     let model_sender = sender.clone();
-    std::thread::spawn(move || {
-        let model = Transcriber::load(&model_dir, THREADS);
-        timing::mark("model loaded");
-        let _ = model_sender.send(Event::Model(model));
+    let worker = Worker::start(model_dir, move |error| {
+        let _ = model_sender.send(Event::NoModel(error));
     });
 
     let no_mic = |detail: String| Failure {
@@ -89,44 +90,48 @@ fn dictate(
     timing::mark("mic opened");
     let delivery = Delivery::prepare();
 
-    let mut model = None;
+    let mut listener = Listener::new(recorder.sample_rate());
+
     let mut started = false;
     let mut deadline = Instant::now() + MIC_TIMEOUT;
     loop {
-        match events.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
+        let left = deadline.saturating_duration_since(Instant::now());
+        match events.recv_timeout(left.min(LISTEN_INTERVAL)) {
             Ok(Event::Finish) => break,
             Ok(Event::Mic(MicEvent::Started)) => {
                 started = true;
                 deadline = Instant::now() + MAX_LENGTH;
                 show(Update::Listening);
             }
-            Ok(Event::Model(loaded)) => model = Some(loaded.map_err(no_model)?),
+            Ok(Event::NoModel(error)) => return Err(no_model(error)),
             // Keep what was said before the mic went away.
             Ok(Event::Mic(MicEvent::Lost)) if started => break,
+            Err(RecvTimeoutError::Timeout) if Instant::now() < deadline => {}
             Err(RecvTimeoutError::Timeout) if started => break,
             _ => return Err(no_mic("the microphone sends no audio".into())),
+        }
+        for piece in listener.hear(&recorder.take()) {
+            worker.transcribe(piece);
         }
     }
 
     show(Update::Transcribing);
     timing::mark("recording finished");
-    let recording = recorder.finish();
-    timing::mark(&describe(&recording));
-    let model = match model {
-        Some(model) => model,
-        None => wait_for_model(&events)?,
-    };
-    let text = model.transcribe(&recording);
+    let mut pieces = listener.hear(&recorder.take());
+    if listener.hears_speech() {
+        // Closing the mic at once would cut off the last word.
+        recorder.catch_up();
+    }
+    pieces.extend(listener.finish(&recorder.finish()));
+    for piece in pieces {
+        worker.transcribe(piece);
+    }
+    timing::mark("last piece cut");
+    let text = worker.finish().map_err(no_model)?;
     timing::mark("transcribed");
-    // The process is about to end, which frees the model faster.
-    std::mem::forget(model);
-    let text = match text {
-        Ok(text) => text,
-        Err(reason) => {
-            timing::mark(&format!("no text: {reason:?}"));
-            return Ok(Some("Didn't hear you"));
-        }
-    };
+    if text.is_empty() {
+        return Ok(Some("Didn't hear you"));
+    }
 
     match delivery.deliver(&text, || show(Update::Notice("Allow pasting?"))) {
         Ok(Outcome::Pasted) => Ok(None),
@@ -136,24 +141,6 @@ fn dictate(
             detail,
         }),
     }
-}
-
-fn describe(recording: &Recording) -> String {
-    let rate = recording.sample_rate as usize;
-    format!(
-        "recorded {:.1} s, loudest 100 ms {:.1} dBFS",
-        recording.samples.len() as f32 / rate as f32,
-        20.0 * loudest(&recording.samples, rate).log10(),
-    )
-}
-
-fn wait_for_model(events: &Receiver<Event>) -> Result<Transcriber, Failure> {
-    for event in events {
-        if let Event::Model(loaded) = event {
-            return loaded.map_err(no_model);
-        }
-    }
-    Err(no_model("the model never loaded".into()))
 }
 
 fn no_model(detail: String) -> Failure {

@@ -1,21 +1,23 @@
 mod audio;
 mod linux;
+mod listen;
 mod meter;
+mod pieces;
 mod session;
-mod split;
 mod timing;
 mod transcribe;
 mod trim;
+mod voice;
 
 use std::io::Write;
 use std::path::PathBuf;
 use std::sync::{Arc, mpsc};
 use std::time::Instant;
 
-use audio::Recording;
 use linux::delivery::Delivery;
 use linux::instance::{self, Claim};
 use linux::{clipboard, clipboard_server, keyboard, pill};
+use listen::Listener;
 use meter::Level;
 use session::Event;
 use transcribe::Transcriber;
@@ -103,20 +105,31 @@ fn paste_stdin() -> Result<i32, String> {
 
 fn transcribe_file(file: &str, threads: i32) -> Result<i32, String> {
     let wave = sherpa_onnx::Wave::read(file).ok_or_else(|| format!("could not read {file}"))?;
-    let recording = Recording {
-        samples: wave.samples().to_vec(),
-        sample_rate: wave.sample_rate() as u32,
-    };
+    let sample_rate = wave.sample_rate() as u32;
     let start = Instant::now();
     let transcriber = Transcriber::load(&model_dir()?, threads)?;
     let loaded = start.elapsed();
-    let text = transcriber.transcribe(&recording).unwrap_or_default();
-    let transcribed = start.elapsed() - loaded;
-    println!("{text}");
+    let mut listener = Listener::new(sample_rate);
+    let mut pieces = listener.hear(wave.samples());
+    pieces.extend(listener.finish(&[]));
+    let listened = start.elapsed() - loaded;
+    let texts: Vec<String> = pieces
+        .iter()
+        .map(|piece| transcriber.transcribe(piece))
+        .collect();
+    let transcribed = start.elapsed() - loaded - listened;
+    println!("{}", transcribe::join(&texts));
+    let lengths: Vec<String> = pieces
+        .iter()
+        .map(|piece| format!("{:.1}", piece.len() as f32 / audio::MODEL_RATE as f32))
+        .collect();
     eprintln!(
-        "audio {:.1} s, {threads} threads, model load {:.3} s, transcription {:.3} s",
-        recording.samples.len() as f32 / recording.sample_rate as f32,
+        "audio {:.1} s, pieces [{}] s, {threads} threads, model load {:.3} s, \
+         voice detection {:.3} s, transcription {:.3} s",
+        wave.samples().len() as f32 / sample_rate as f32,
+        lengths.join(", "),
         loaded.as_secs_f32(),
+        listened.as_secs_f32(),
         transcribed.as_secs_f32(),
     );
     Ok(0)

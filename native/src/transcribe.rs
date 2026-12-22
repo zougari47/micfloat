@@ -1,20 +1,16 @@
 //! Offline speech recognition with Moonshine.
 
-use std::borrow::Cow;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::{self, Sender};
+use std::thread::{self, JoinHandle};
 
-use sherpa_onnx::{LinearResampler, OfflineRecognizer, OfflineRecognizerConfig};
+use sherpa_onnx::{OfflineRecognizer, OfflineRecognizerConfig};
 
-use crate::audio::{MODEL_RATE, Recording};
-use crate::split::split;
+use crate::audio::MODEL_RATE;
 use crate::timing;
 use crate::trim::{self, Cut};
 
 pub const THREADS: i32 = 2;
-
-/// Pieces that never get louder than this (RMS over 100 ms, about -48 dBFS)
-/// count as silence. The model invents words when it is given only noise.
-const SILENCE: f32 = 0.004;
 
 /// Seconds of silence added after each piece. When speech stops abruptly, as
 /// it does when the user ends the recording right after the last word, the
@@ -30,14 +26,6 @@ const TAIL: f32 = 0.3;
 const STARTS: [(Cut, f32); 3] = [(Cut::CAREFUL, 0.3), (Cut::BOLD, 0.5), (Cut::BOLD, 0.1)];
 
 pub struct Transcriber(OfflineRecognizer);
-
-/// Why a recording gave no text.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum NoText {
-    NoSamples,
-    Silent,
-    NoWords,
-}
 
 impl Transcriber {
     pub fn load(model_dir: &Path, threads: i32) -> Result<Self, String> {
@@ -59,30 +47,8 @@ impl Transcriber {
             .ok_or_else(|| format!("could not load the model in {}", model_dir.display()))
     }
 
-    pub fn transcribe(&self, recording: &Recording) -> Result<String, NoText> {
-        if recording.samples.is_empty() {
-            return Err(NoText::NoSamples);
-        }
-        let samples = at_model_rate(recording);
-        let rate = MODEL_RATE as usize;
-        let mut pieces = split(&samples, rate);
-        pieces.retain(|piece| loudest(piece, rate) >= SILENCE);
-        if pieces.is_empty() {
-            return Err(NoText::Silent);
-        }
-        let texts: Vec<String> = pieces
-            .into_iter()
-            .map(|piece| self.transcribe_piece(piece))
-            .filter(|text| !text.is_empty())
-            .collect();
-        if texts.is_empty() {
-            return Err(NoText::NoWords);
-        }
-        Ok(texts.join(" "))
-    }
-
-    /// Returns an empty string if there are no words in it.
-    fn transcribe_piece(&self, samples: &[f32]) -> String {
+    /// Returns an empty string if there are no words in the piece.
+    pub fn transcribe(&self, samples: &[f32]) -> String {
         let rate = MODEL_RATE as usize;
         for (cut, lead) in STARTS {
             let speech = trim::speech(samples, rate, cut);
@@ -108,48 +74,56 @@ impl Transcriber {
     }
 }
 
-/// The model would also resample by itself, but it reports that on stderr.
-fn at_model_rate(recording: &Recording) -> Cow<'_, [f32]> {
-    if recording.sample_rate == MODEL_RATE {
-        return Cow::Borrowed(&recording.samples);
-    }
-    let resampler = LinearResampler::create(recording.sample_rate as i32, MODEL_RATE as i32)
-        .expect("sample rates are positive");
-    Cow::Owned(resampler.resample(&recording.samples, true))
+/// Transcribes pieces in the background, in the order they are given.
+pub struct Worker {
+    pieces: Sender<Vec<f32>>,
+    thread: JoinHandle<Result<String, String>>,
 }
 
-/// RMS of the loudest 100 ms.
-pub fn loudest(samples: &[f32], sample_rate: usize) -> f32 {
-    samples
-        .chunks((sample_rate / 10).max(1))
-        .map(|window| (window.iter().map(|s| s * s).sum::<f32>() / window.len() as f32).sqrt())
-        .fold(0.0, f32::max)
+impl Worker {
+    /// Loads the model first. `on_failure` is called if that is not possible.
+    pub fn start(model_dir: PathBuf, on_failure: impl FnOnce(String) + Send + 'static) -> Self {
+        let (pieces, receiver) = mpsc::channel::<Vec<f32>>();
+        let thread = thread::spawn(move || {
+            let model = Transcriber::load(&model_dir, THREADS)
+                .inspect_err(|error| on_failure(error.clone()))?;
+            timing::mark("model loaded");
+            let texts: Vec<String> = receiver
+                .into_iter()
+                .map(|piece| {
+                    let text = model.transcribe(&piece);
+                    let seconds = piece.len() as f32 / MODEL_RATE as f32;
+                    timing::mark(&format!("transcribed a piece of {seconds:.1} s"));
+                    text
+                })
+                .collect();
+            // The process is about to end, which frees the model faster.
+            std::mem::forget(model);
+            Ok(join(&texts))
+        });
+        Self { pieces, thread }
+    }
+
+    pub fn transcribe(&self, piece: Vec<f32>) {
+        // Fails only without a model, which `finish` reports.
+        let _ = self.pieces.send(piece);
+    }
+
+    /// Waits for all pieces. The text is empty if there were no words.
+    pub fn finish(self) -> Result<String, String> {
+        drop(self.pieces);
+        self.thread
+            .join()
+            .unwrap_or_else(|_| Err("the transcription crashed".into()))
+    }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn tells_silence_from_a_short_word() {
-        let mut audio = vec![0.001; 16_000 * 3];
-        assert!(loudest(&audio, 16_000) < SILENCE);
-        assert_eq!(loudest(&[], 16_000), 0.0);
-        audio[20_000..24_000].fill(0.05);
-        assert!((loudest(&audio, 16_000) - 0.05).abs() < 1e-4);
-    }
-
-    #[test]
-    fn resamples_only_when_needed() {
-        let recording = |sample_rate| Recording {
-            samples: vec![0.1; sample_rate as usize],
-            sample_rate,
-        };
-        assert!(matches!(
-            at_model_rate(&recording(16_000)),
-            Cow::Borrowed(_)
-        ));
-        let length = at_model_rate(&recording(48_000)).len();
-        assert!(length.abs_diff(16_000) < 20, "{length} samples");
-    }
+/// Joins the texts of the pieces, some of which may have no words.
+pub fn join(texts: &[String]) -> String {
+    let texts: Vec<&str> = texts
+        .iter()
+        .map(String::as_str)
+        .filter(|text| !text.is_empty())
+        .collect();
+    texts.join(" ")
 }
