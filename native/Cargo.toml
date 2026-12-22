@@ -9,6 +9,9 @@ publish = false
 cpal = "0.18"
 sherpa-onnx = "2.0.4"
 iced = { version = "0.14", default-features = false, features = ["tiny-skia", "canvas", "thread-pool", "wayland"] }
+# For the settings file.
+serde = { version = "1", features = ["derive"] }
+toml = { version = "1", default-features = false, features = ["parse", "display", "serde"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 iced_layershell = { version = "0.19", default-features = false }

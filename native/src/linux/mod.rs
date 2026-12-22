@@ -2,7 +2,7 @@
 
 pub mod clipboard;
 pub mod clipboard_server;
-mod color_scheme;
+pub mod color_scheme;
 pub mod delivery;
 pub mod instance;
 pub mod keyboard;
@@ -15,11 +15,16 @@ use std::path::PathBuf;
 
 /// The name the desktop knows the app by. There has to be an installed desktop
 /// file with this name: see `packaging/linux`.
-const APP_ID: &str = "com.alpha.micfloat.native";
+pub const APP_ID: &str = "com.alpha.micfloat.native";
 
 /// Where installed data such as speech models lives.
 pub fn data_dir() -> Option<PathBuf> {
     base_dir("XDG_DATA_HOME", ".local/share")
+}
+
+/// Where the user's settings live.
+pub fn config_dir() -> Option<PathBuf> {
+    base_dir("XDG_CONFIG_HOME", ".config")
 }
 
 /// Where the program remembers things between runs.

@@ -4,6 +4,8 @@ mod listen;
 mod meter;
 mod pieces;
 mod session;
+mod settings;
+mod settings_window;
 mod timing;
 mod transcribe;
 mod trim;
@@ -28,6 +30,7 @@ fn main() {
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     let result = match args[..] {
         [] => dictate(),
+        ["settings"] => settings_window::run(),
         // For internal use: see `linux::clipboard`.
         [clipboard::SERVER_ARGUMENT] => {
             clipboard_server::run();
@@ -56,14 +59,14 @@ fn main() {
 fn dictate() -> Result<i32, String> {
     let instance = match instance::claim() {
         Ok(Claim::First(instance)) => instance,
-        Ok(Claim::ToldToFinish) => return Ok(0),
+        Ok(Claim::Told) => return Ok(0),
         Err(error) => return Err(format!("could not check for a running instance: {error}")),
     };
 
     let (events, receiver) = mpsc::channel();
     let finish = events.clone();
     instance
-        .on_finish(move || {
+        .on_launch(move || {
             let _ = finish.send(Event::Finish);
         })
         .map_err(|error| format!("could not listen for a second launch: {error}"))?;

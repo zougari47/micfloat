@@ -1,0 +1,113 @@
+//! The parts that pages are built from.
+
+use iced::widget::canvas::{self, Canvas, Frame, Path};
+use iced::widget::{Space, column, container, row, text};
+use iced::{Element, Length, Point, Rectangle, Renderer, Size, Theme, mouse};
+
+use super::Message;
+use super::look::{self, Look};
+
+type Part = Element<'static, Message>;
+
+/// A page is a column of cards, each with an optional heading.
+pub fn page(parts: Vec<Part>) -> Part {
+    column(parts).spacing(10).width(Length::Fill).into()
+}
+
+/// The small heading over a card.
+pub fn heading(look: Look, words: &'static str) -> Part {
+    container(text(words).size(look::SMALL).font(look.medium()).color(look.muted))
+        .padding(iced::Padding {
+            top: 10.0,
+            left: 6.0,
+            ..iced::Padding::ZERO
+        })
+        .into()
+}
+
+/// A soft box around rows, with a thin line between them.
+pub fn card(look: Look, rows: Vec<Part>) -> Part {
+    let mut parts = column![].width(Length::Fill);
+    for (index, part) in rows.into_iter().enumerate() {
+        if index > 0 {
+            let line = container(Space::new())
+                .width(Length::Fill)
+                .height(1)
+                .style(move |_| look.thin_line());
+            parts = parts.push(container(line).padding([0, 12]));
+        }
+        parts = parts.push(part);
+    }
+    container(parts)
+        .padding(5)
+        .width(Length::Fill)
+        .style(move |_| look.card())
+        .into()
+}
+
+/// A name on the left and what it is on the right.
+pub fn fact_row(look: Look, label: &'static str, fact: &'static str) -> Part {
+    container(
+        row![
+            text(label).width(Length::Fill),
+            text(fact).color(look.muted)
+        ]
+        .spacing(16),
+    )
+    .padding([11, 12])
+    .into()
+}
+
+/// A few sentences with a title.
+pub fn note_row(look: Look, title: &'static str, words: &'static str) -> Part {
+    container(
+        column![
+            text(title).font(look.medium()),
+            text(words).size(look::SMALL).color(look.muted).line_height(1.5),
+        ]
+        .spacing(4),
+    )
+    .padding([11, 12])
+    .into()
+}
+
+/// The pill with its bars, small, as the sign of the app.
+pub fn mark(look: Look) -> Part {
+    Canvas::new(Mark(look))
+        .width(MARK.width)
+        .height(MARK.height)
+        .into()
+}
+
+const MARK: Size = Size::new(34.0, 20.0);
+const MARK_BARS: [f32; 5] = [4.0, 8.0, 11.0, 6.0, 3.0];
+
+struct Mark(Look);
+
+impl canvas::Program<Message> for Mark {
+    type State = ();
+
+    fn draw(
+        &self,
+        _state: &(),
+        renderer: &Renderer,
+        _theme: &Theme,
+        bounds: Rectangle,
+        _cursor: mouse::Cursor,
+    ) -> Vec<canvas::Geometry> {
+        let mut frame = Frame::new(renderer, bounds.size());
+        let pill = Path::rounded_rectangle(Point::ORIGIN, MARK, (MARK.height / 2.0).into());
+        frame.fill(&pill, self.0.ink);
+        let (width, step) = (2.0, 4.0);
+        let left = (MARK.width - (4.0 * step + width)) / 2.0;
+        for (index, height) in MARK_BARS.into_iter().enumerate() {
+            let bar = Path::rounded_rectangle(
+                Point::new(left + index as f32 * step, (MARK.height - height) / 2.0),
+                Size::new(width, height),
+                (width / 2.0).into(),
+            );
+            frame.fill(&bar, self.0.window);
+        }
+        vec![frame.into_geometry()]
+    }
+}

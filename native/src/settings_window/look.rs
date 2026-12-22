@@ -1,0 +1,174 @@
+//! Colours, sizes and fonts of the Settings window. The colours are the
+//! pill's, with a few more steps between them.
+//!
+//! No shadows and no see-through colours: the software renderer redraws only
+//! what changed, and a shadow is then painted again over what did not.
+
+use iced::font::{Family, Weight};
+use iced::theme::Palette;
+use iced::widget::{button, container, scrollable};
+use iced::{Border, Color, Font, Theme, border};
+
+pub const TITLE: f32 = 24.0;
+pub const TEXT: f32 = 14.0;
+pub const SMALL: f32 = 12.5;
+const CARD_RADIUS: f32 = 14.0;
+pub const ROW_RADIUS: f32 = 9.0;
+
+#[derive(Debug, Clone, Copy)]
+pub struct Look {
+    pub font: Font,
+    /// Behind the open page.
+    pub window: Color,
+    pub sidebar: Color,
+    pub card: Color,
+    /// Thin lines: around cards and between rows.
+    pub line: Color,
+    pub ink: Color,
+    /// Helper text.
+    pub muted: Color,
+    /// Text that matters least, such as the version.
+    pub faint: Color,
+    /// Under the pointer.
+    pub name_hover: Color,
+    /// Behind the name of the open page.
+    pub chosen: Color,
+    /// Around what the keyboard is on.
+    pub focus: Color,
+    pub error: Color,
+}
+
+/// The font for all text: the given family, or else the system's sans serif.
+pub fn font(family: Option<String>) -> Font {
+    // The name has to live as long as the program, and is made only once.
+    family.map_or(Font::DEFAULT, |family| Font {
+        family: Family::Name(family.leak()),
+        ..Font::DEFAULT
+    })
+}
+
+impl Look {
+    pub fn new(dark: bool, font: Font) -> Self {
+        if dark {
+            Self {
+                font,
+                window: Color::from_rgb8(0x1f, 0x1d, 0x1b),
+                sidebar: Color::from_rgb8(0x19, 0x18, 0x16),
+                card: Color::from_rgb8(0x29, 0x26, 0x24),
+                line: Color::from_rgb8(0x38, 0x34, 0x30),
+                ink: Color::from_rgb8(0xf4, 0xee, 0xdf),
+                muted: Color::from_rgb8(0xa8, 0xa0, 0x92),
+                faint: Color::from_rgb8(0x7d, 0x76, 0x6b),
+                name_hover: Color::from_rgb8(0x24, 0x23, 0x20),
+                chosen: Color::from_rgb8(0x2f, 0x2d, 0x2a),
+                focus: Color::from_rgb8(0xe3, 0xa8, 0x62),
+                error: Color::from_rgb8(0xff, 0x7b, 0x72),
+            }
+        } else {
+            Self {
+                font,
+                window: Color::from_rgb8(0xfb, 0xf5, 0xe6),
+                sidebar: Color::from_rgb8(0xf4, 0xec, 0xd9),
+                card: Color::from_rgb8(0xff, 0xfc, 0xf4),
+                line: Color::from_rgb8(0xe8, 0xde, 0xc7),
+                ink: Color::from_rgb8(0x2b, 0x27, 0x22),
+                muted: Color::from_rgb8(0x70, 0x68, 0x5c),
+                faint: Color::from_rgb8(0x9a, 0x91, 0x82),
+                name_hover: Color::from_rgb8(0xea, 0xe2, 0xd0),
+                chosen: Color::from_rgb8(0xe0, 0xd8, 0xc7),
+                focus: Color::from_rgb8(0xb8, 0x74, 0x2e),
+                error: Color::from_rgb8(0xc0, 0x2b, 0x2b),
+            }
+        }
+    }
+
+    pub fn medium(&self) -> Font {
+        Font {
+            weight: Weight::Medium,
+            ..self.font
+        }
+    }
+
+    pub fn semibold(&self) -> Font {
+        Font {
+            weight: Weight::Semibold,
+            ..self.font
+        }
+    }
+
+    /// For the few widgets that are not styled here.
+    pub fn theme(&self) -> Theme {
+        Theme::custom(
+            "MicFloat",
+            Palette {
+                background: self.window,
+                text: self.ink,
+                primary: self.ink,
+                success: self.ink,
+                warning: self.focus,
+                danger: self.error,
+            },
+        )
+    }
+
+    pub fn card(&self) -> container::Style {
+        container::Style {
+            background: Some(self.card.into()),
+            border: Border {
+                color: self.line,
+                width: 1.0,
+                radius: CARD_RADIUS.into(),
+            },
+            snap: true,
+            ..container::Style::default()
+        }
+    }
+
+    /// For a box one pixel wide or high. On whole pixels, so that every line
+    /// looks the same.
+    pub fn thin_line(&self) -> container::Style {
+        container::Style {
+            background: Some(self.line.into()),
+            snap: true,
+            ..container::Style::default()
+        }
+    }
+
+    pub fn page_name(&self, open: bool, focused: bool, status: button::Status) -> button::Style {
+        let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
+        let background = if open {
+            Some(self.chosen.into())
+        } else if hovered {
+            Some(self.name_hover.into())
+        } else {
+            None
+        };
+        button::Style {
+            background,
+            text_color: if open || hovered { self.ink } else { self.muted },
+            border: Border {
+                color: if focused { self.focus } else { Color::TRANSPARENT },
+                width: 2.0,
+                radius: ROW_RADIUS.into(),
+            },
+            ..button::Style::default()
+        }
+    }
+
+    /// A thin bar that is only there while the page is too long.
+    pub fn scrollbar(&self, theme: &Theme, status: scrollable::Status) -> scrollable::Style {
+        let mut style = scrollable::default(theme, status);
+        let active = matches!(
+            status,
+            scrollable::Status::Hovered { .. } | scrollable::Status::Dragged { .. }
+        );
+        for rail in [&mut style.vertical_rail, &mut style.horizontal_rail] {
+            rail.background = None;
+            rail.border = Border::default();
+            rail.scroller.background = if active { self.faint } else { self.line }.into();
+            rail.scroller.border = border::rounded(4);
+        }
+        style.container = container::Style::default();
+        style
+    }
+}
