@@ -1,4 +1,4 @@
-//! Offline speech recognition with Moonshine.
+//! Offline speech recognition with the chosen model.
 
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Sender};
@@ -7,6 +7,7 @@ use std::thread::{self, JoinHandle};
 use sherpa_onnx::{OfflineRecognizer, OfflineRecognizerConfig};
 
 use crate::audio::MODEL_RATE;
+use crate::models::Kind;
 use crate::timing;
 use crate::trim::{self, Cut};
 
@@ -28,7 +29,7 @@ const STARTS: [(Cut, f32); 3] = [(Cut::CAREFUL, 0.3), (Cut::BOLD, 0.5), (Cut::BO
 pub struct Transcriber(OfflineRecognizer);
 
 impl Transcriber {
-    pub fn load(model_dir: &Path, threads: i32) -> Result<Self, String> {
+    pub fn load(model_dir: &Path, kind: Kind, threads: i32) -> Result<Self, String> {
         let file = |name: &str| {
             let path = model_dir.join(name);
             if path.is_file() {
@@ -38,10 +39,22 @@ impl Transcriber {
             }
         };
         let mut config = OfflineRecognizerConfig::default();
-        config.model_config.moonshine.encoder = file("encoder_model.ort")?;
-        config.model_config.moonshine.merged_decoder = file("decoder_model_merged.ort")?;
-        config.model_config.tokens = file("tokens.txt")?;
-        config.model_config.num_threads = threads;
+        let model = &mut config.model_config;
+        match kind {
+            Kind::Moonshine => {
+                model.moonshine.encoder = file("encoder_model.ort")?;
+                model.moonshine.merged_decoder = file("decoder_model_merged.ort")?;
+            }
+            Kind::Parakeet => {
+                model.transducer.encoder = file("encoder.int8.onnx")?;
+                model.transducer.decoder = file("decoder.int8.onnx")?;
+                model.transducer.joiner = file("joiner.int8.onnx")?;
+                // Without this the library takes it for another transducer.
+                model.model_type = Some("nemo_transducer".into());
+            }
+        }
+        model.tokens = file("tokens.txt")?;
+        model.num_threads = threads;
         OfflineRecognizer::create(&config)
             .map(Self)
             .ok_or_else(|| format!("could not load the model in {}", model_dir.display()))
@@ -82,10 +95,14 @@ pub struct Worker {
 
 impl Worker {
     /// Loads the model first. `on_failure` is called if that is not possible.
-    pub fn start(model_dir: PathBuf, on_failure: impl FnOnce(String) + Send + 'static) -> Self {
+    pub fn start(
+        model_dir: PathBuf,
+        kind: Kind,
+        on_failure: impl FnOnce(String) + Send + 'static,
+    ) -> Self {
         let (pieces, receiver) = mpsc::channel::<Vec<f32>>();
         let thread = thread::spawn(move || {
-            let model = Transcriber::load(&model_dir, THREADS)
+            let model = Transcriber::load(&model_dir, kind, THREADS)
                 .inspect_err(|error| on_failure(error.clone()))?;
             timing::mark("model loaded");
             let texts: Vec<String> = receiver

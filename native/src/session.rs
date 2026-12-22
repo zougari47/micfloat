@@ -12,6 +12,7 @@ use crate::linux::delivery::{Delivery, Outcome};
 use crate::linux::pill::Update;
 use crate::listen::Listener;
 use crate::meter::Level;
+use crate::models::Kind;
 use crate::settings::Settings;
 use crate::timing;
 use crate::transcribe::Worker;
@@ -40,7 +41,7 @@ struct Failure {
 /// Runs a whole dictation, keeping the pill up to date, and closes the pill at
 /// the end. Returns false after an error, which has then been shown.
 pub fn run(
-    model_dir: PathBuf,
+    model: (PathBuf, Kind),
     settings: Settings,
     level: Arc<Level>,
     sender: Sender<Event>,
@@ -51,7 +52,7 @@ pub fn run(
         // Fails only when the pill is already gone.
         let _ = pill.unbounded_send(update);
     };
-    let result = dictate(model_dir, settings, level, sender, events, &show);
+    let result = dictate(model, settings, level, sender, events, &show);
     match &result {
         Ok(None) => {}
         Ok(Some(notice)) => {
@@ -70,7 +71,7 @@ pub fn run(
 
 /// Returns what the user should be told at the end, if anything.
 fn dictate(
-    model_dir: PathBuf,
+    (model_dir, kind): (PathBuf, Kind),
     settings: Settings,
     level: Arc<Level>,
     sender: Sender<Event>,
@@ -78,7 +79,7 @@ fn dictate(
     show: &impl Fn(Update),
 ) -> Result<Option<&'static str>, Failure> {
     let model_sender = sender.clone();
-    let worker = Worker::start(model_dir, move |error| {
+    let worker = Worker::start(model_dir, kind, move |error| {
         let _ = model_sender.send(Event::NoModel(error));
     });
 

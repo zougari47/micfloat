@@ -464,6 +464,7 @@ mod tests {
             licence: "MIT",
             description: "For tests.",
             source: "https://example.org",
+            kind: crate::models::Kind::Moonshine,
             files: files.leak(),
         }
     }

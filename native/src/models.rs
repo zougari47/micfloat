@@ -7,6 +7,26 @@ use std::path::{Path, PathBuf};
 /// The model that is chosen until the user chooses another.
 pub const DEFAULT: &str = "moonshine-base-en";
 
+/// How a model is built, which decides how its files are loaded.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Kind {
+    Moonshine,
+    /// A NeMo transducer: an encoder, a decoder and a joiner.
+    Parakeet,
+}
+
+impl Kind {
+    /// Tells the kind of the model in a directory from the files in it.
+    /// Moonshine if it is not clear.
+    pub fn of(dir: &Path) -> Self {
+        if dir.join("joiner.int8.onnx").is_file() {
+            Self::Parakeet
+        } else {
+            Self::Moonshine
+        }
+    }
+}
+
 pub struct Model {
     /// Also the name of its directory, and what the settings file holds.
     pub id: &'static str,
@@ -17,6 +37,7 @@ pub struct Model {
     pub description: &'static str,
     /// A page about the files, for the user to read.
     pub source: &'static str,
+    pub kind: Kind,
     pub files: &'static [RemoteFile],
 }
 
@@ -45,6 +66,7 @@ pub const ALL: &[Model] = &[
         licence: "MIT",
         description: "Fast and light. English. The one to start with.",
         source: "https://huggingface.co/csukuangfj2/sherpa-onnx-moonshine-base-en-quantized-2026-02-27",
+        kind: Kind::Moonshine,
         files: &[
             RemoteFile {
                 name: "encoder_model.ort",
@@ -83,6 +105,7 @@ pub const ALL: &[Model] = &[
         licence: "CC-BY-4.0",
         description: "More accurate. English. Needs more memory and time.",
         source: "https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8",
+        kind: Kind::Parakeet,
         files: &[
             RemoteFile {
                 name: "encoder.int8.onnx",
@@ -115,6 +138,11 @@ pub const ALL: &[Model] = &[
         ],
     },
 ];
+
+/// The model of the catalogue with this id.
+pub fn find(id: &str) -> Option<&'static Model> {
+    ALL.iter().find(|model| model.id == id)
+}
 
 /// The end of the name of a file that is not whole yet.
 pub const UNFINISHED: &str = ".partial";
@@ -223,6 +251,7 @@ mod tests {
         licence: "MIT",
         description: "For tests.",
         source: "https://example.org/small",
+        kind: Kind::Moonshine,
         files: &[
             RemoteFile {
                 name: "a.bin",
@@ -279,6 +308,23 @@ mod tests {
         };
         let revision = rest.split('/').next().unwrap();
         revision.len() == 40 && revision.chars().all(|letter| letter.is_ascii_hexdigit())
+    }
+
+    #[test]
+    fn the_files_tell_the_kind_of_a_model() {
+        let models = dir("kind");
+        assert_eq!(Kind::of(&models), Kind::Moonshine);
+        for model in ALL {
+            assert_eq!(find(model.id).unwrap().name, model.name);
+            let dir = model.dir(&models);
+            fs::create_dir(&dir).unwrap();
+            for file in model.files {
+                fs::write(dir.join(file.name), b"").unwrap();
+            }
+            assert_eq!(Kind::of(&dir), model.kind, "{}", model.id);
+        }
+        assert!(find("unknown").is_none());
+        fs::remove_dir_all(&models).unwrap();
     }
 
     #[test]

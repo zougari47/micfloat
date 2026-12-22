@@ -23,6 +23,7 @@ use linux::instance::{self, Claim};
 use linux::{clipboard, clipboard_server, keyboard, pill};
 use listen::Listener;
 use meter::Level;
+use models::Kind;
 use session::Event;
 use settings::Settings;
 use transcribe::Transcriber;
@@ -77,13 +78,11 @@ fn dictate() -> Result<i32, String> {
     let level = Arc::new(Level::default());
     let (updates, pill_updates) = iced::futures::channel::mpsc::unbounded();
     let session = {
-        let model_dir = model_dir()?;
         let settings = Settings::load();
+        let model = model(&settings)?;
         let level = level.clone();
         let events = events.clone();
-        std::thread::spawn(move || {
-            session::run(model_dir, settings, level, events, receiver, updates)
-        })
+        std::thread::spawn(move || session::run(model, settings, level, events, receiver, updates))
     };
 
     let finish = events.clone();
@@ -116,7 +115,8 @@ fn transcribe_file(file: &str, threads: i32) -> Result<i32, String> {
     let wave = sherpa_onnx::Wave::read(file).ok_or_else(|| format!("could not read {file}"))?;
     let sample_rate = wave.sample_rate() as u32;
     let start = Instant::now();
-    let transcriber = Transcriber::load(&model_dir()?, threads)?;
+    let (model_dir, kind) = model(&Settings::load())?;
+    let transcriber = Transcriber::load(&model_dir, kind, threads)?;
     let loaded = start.elapsed();
     let mut listener = Listener::new(sample_rate);
     let mut pieces = listener.hear(wave.samples());
@@ -144,9 +144,17 @@ fn transcribe_file(file: &str, threads: i32) -> Result<i32, String> {
     Ok(0)
 }
 
-fn model_dir() -> Result<PathBuf, String> {
-    std::env::var_os("MICFLOAT_MODEL_DIR")
-        .map(PathBuf::from)
-        .or_else(|| Some(linux::data_dir()?.join("micfloat/models/moonshine-base-en")))
-        .ok_or_else(|| "neither MICFLOAT_MODEL_DIR nor HOME is set".into())
+/// Where the model to use is, and its kind: the one in `MICFLOAT_MODEL_DIR`,
+/// which is for tests, or else the one chosen in the Settings.
+fn model(settings: &Settings) -> Result<(PathBuf, Kind), String> {
+    if let Some(dir) = std::env::var_os("MICFLOAT_MODEL_DIR") {
+        let dir = PathBuf::from(dir);
+        let kind = Kind::of(&dir);
+        return Ok((dir, kind));
+    }
+    let models = linux::models_dir().ok_or("neither MICFLOAT_MODEL_DIR nor HOME is set")?;
+    models::find(&settings.model)
+        .filter(|model| model.is_installed(&models))
+        .map(|model| (model.dir(&models), model.kind))
+        .ok_or_else(|| format!("the speech model {} is not installed", settings.model))
 }
