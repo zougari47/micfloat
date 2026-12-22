@@ -7,6 +7,8 @@ use sherpa_onnx::{LinearResampler, OfflineRecognizer, OfflineRecognizerConfig};
 
 use crate::audio::{MODEL_RATE, Recording};
 use crate::split::split;
+use crate::timing;
+use crate::trim::{self, Cut};
 
 pub const THREADS: i32 = 2;
 
@@ -18,6 +20,14 @@ const SILENCE: f32 = 0.004;
 /// it does when the user ends the recording right after the last word, the
 /// model can otherwise repeat a phrase many times over.
 const TRAILING_SILENCE: f32 = 0.6;
+
+/// Seconds of the recording kept after the speech in it.
+const TAIL: f32 = 0.3;
+
+/// How to cut the start of a piece, with the seconds kept before the speech.
+/// If the model returns nothing the next one is tried: it usually finds the
+/// words after a slightly different start.
+const STARTS: [(Cut, f32); 3] = [(Cut::CAREFUL, 0.3), (Cut::BOLD, 0.5), (Cut::BOLD, 0.1)];
 
 pub struct Transcriber(OfflineRecognizer);
 
@@ -71,7 +81,22 @@ impl Transcriber {
         Ok(texts.join(" "))
     }
 
+    /// Returns an empty string if there are no words in it.
     fn transcribe_piece(&self, samples: &[f32]) -> String {
+        let rate = MODEL_RATE as usize;
+        for (cut, lead) in STARTS {
+            let speech = trim::speech(samples, rate, cut);
+            let part = trim::with_margins(samples, rate, &speech, lead, TAIL);
+            let text = self.recognize(part);
+            if !text.is_empty() {
+                return text;
+            }
+            timing::mark("the model returned nothing");
+        }
+        String::new()
+    }
+
+    fn recognize(&self, samples: &[f32]) -> String {
         let stream = self.0.create_stream();
         stream.accept_waveform(MODEL_RATE as i32, samples);
         let padding = vec![0.0; (MODEL_RATE as f32 * TRAILING_SILENCE) as usize];

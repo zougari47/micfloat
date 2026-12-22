@@ -5,6 +5,7 @@ mod session;
 mod split;
 mod timing;
 mod transcribe;
+mod trim;
 
 use std::io::Write;
 use std::path::PathBuf;
