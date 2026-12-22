@@ -18,8 +18,10 @@ use std::path::PathBuf;
 use std::sync::{Arc, mpsc};
 use std::time::Instant;
 
+use iced::futures::channel::mpsc::{UnboundedReceiver, UnboundedSender};
 use linux::delivery::Delivery;
 use linux::instance::{self, Claim};
+use linux::pill::Update;
 use linux::{clipboard, clipboard_server, keyboard, pill};
 use listen::Listener;
 use meter::Level;
@@ -34,7 +36,9 @@ fn main() {
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     let result = match args[..] {
         [] => dictate(),
-        ["settings"] => settings_window::run(),
+        ["settings"] => settings_window::run(None),
+        // Opens on the named page, for example `settings models`.
+        ["settings", page] => settings_window::run(Some(page)),
         // For internal use: see `linux::clipboard`.
         [clipboard::SERVER_ARGUMENT] => {
             clipboard_server::run();
@@ -70,7 +74,7 @@ fn dictate() -> Result<i32, String> {
     let (events, receiver) = mpsc::channel();
     let finish = events.clone();
     instance
-        .on_launch(move || {
+        .on_launch(move |_| {
             let _ = finish.send(Event::Finish);
         })
         .map_err(|error| format!("could not listen for a second launch: {error}"))?;
@@ -79,7 +83,9 @@ fn dictate() -> Result<i32, String> {
     let (updates, pill_updates) = iced::futures::channel::mpsc::unbounded();
     let session = {
         let settings = Settings::load();
-        let model = model(&settings)?;
+        let Some(model) = model(&settings)? else {
+            return ask_for_model(updates, pill_updates, level);
+        };
         let level = level.clone();
         let events = events.clone();
         std::thread::spawn(move || session::run(model, settings, level, events, receiver, updates))
@@ -115,7 +121,7 @@ fn transcribe_file(file: &str, threads: i32) -> Result<i32, String> {
     let wave = sherpa_onnx::Wave::read(file).ok_or_else(|| format!("could not read {file}"))?;
     let sample_rate = wave.sample_rate() as u32;
     let start = Instant::now();
-    let (model_dir, kind) = model(&Settings::load())?;
+    let (model_dir, kind) = model(&Settings::load())?.ok_or(NO_MODEL)?;
     let transcriber = Transcriber::load(&model_dir, kind, threads)?;
     let loaded = start.elapsed();
     let mut listener = Listener::new(sample_rate);
@@ -144,17 +150,35 @@ fn transcribe_file(file: &str, threads: i32) -> Result<i32, String> {
     Ok(0)
 }
 
+const NO_MODEL: &str = "the chosen speech model is not installed, see the Models page";
+
 /// Where the model to use is, and its kind: the one in `MICFLOAT_MODEL_DIR`,
-/// which is for tests, or else the one chosen in the Settings.
-fn model(settings: &Settings) -> Result<(PathBuf, Kind), String> {
+/// which is for tests, or else the one chosen in the Settings. Nothing if
+/// that one is not installed.
+fn model(settings: &Settings) -> Result<Option<(PathBuf, Kind)>, String> {
     if let Some(dir) = std::env::var_os("MICFLOAT_MODEL_DIR") {
         let dir = PathBuf::from(dir);
         let kind = Kind::of(&dir);
-        return Ok((dir, kind));
+        return Ok(Some((dir, kind)));
     }
     let models = linux::models_dir().ok_or("neither MICFLOAT_MODEL_DIR nor HOME is set")?;
-    models::find(&settings.model)
+    let installed = models::find(&settings.model)
         .filter(|model| model.is_installed(&models))
-        .map(|model| (model.dir(&models), model.kind))
-        .ok_or_else(|| format!("the speech model {} is not installed", settings.model))
+        .map(|model| (model.dir(&models), model.kind));
+    Ok(installed)
+}
+
+/// The first use, or the model was deleted: the pill says so for a moment
+/// and the Settings open on the Models page. Nothing is downloaded.
+fn ask_for_model(
+    updates: UnboundedSender<Update>,
+    pill_updates: UnboundedReceiver<Update>,
+    level: Arc<Level>,
+) -> Result<i32, String> {
+    if let Err(error) = linux::open_settings("models") {
+        eprintln!("micfloat-native: could not open the Settings: {error}");
+    }
+    std::thread::spawn(move || session::ask_for_model(updates));
+    pill::run(pill_updates, level, || {}).map_err(|error| error.to_string())?;
+    Err(NO_MODEL.into())
 }

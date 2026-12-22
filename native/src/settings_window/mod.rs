@@ -38,16 +38,21 @@ pub enum Message {
     /// News from a download: the model, which of its downloads, and what.
     Download(usize, u32, download::Event),
     Key(keyboard::Event),
-    /// The Settings were started again.
-    Launched,
+    /// The Settings were started again, maybe with the name of a page.
+    Launched(String),
     /// The desktop went dark or light.
     Dark(bool),
 }
 
-/// Shows the window until the user closes it. If it is open already, tells
-/// that window to show itself instead. Must run on the main thread.
-pub fn run() -> Result<i32, String> {
-    let instance = match instance::claim_settings() {
+/// Shows the window until the user closes it, first on the named page if
+/// there is a name. If the window is open already, tells that one to show
+/// itself, and that page, instead. Must run on the main thread.
+pub fn run(page: Option<&str>) -> Result<i32, String> {
+    let first_page = match page {
+        Some(name) => pages::find(name).ok_or(format!("the Settings have no page {name}"))?,
+        None => 0,
+    };
+    let instance = match instance::claim_settings(page.unwrap_or_default()) {
         Ok(Claim::First(instance)) => instance,
         Ok(Claim::Told) => return Ok(0),
         Err(error) => return Err(format!("could not check for an open window: {error}")),
@@ -56,8 +61,8 @@ pub fn run() -> Result<i32, String> {
     let launched = sender.clone();
     let downloads = sender.clone();
     instance
-        .on_launch(move || {
-            let _ = launched.unbounded_send(Message::Launched);
+        .on_launch(move |page| {
+            let _ = launched.unbounded_send(Message::Launched(page));
         })
         .map_err(|error| format!("could not listen for a second launch: {error}"))?;
     color_scheme::watch(move |dark| {
@@ -70,7 +75,7 @@ pub fn run() -> Result<i32, String> {
         let state = State {
             settings: Settings::load(),
             library: Library::new(linux::models_dir(), downloads.clone()),
-            page: 0,
+            page: first_page,
             focus: None,
             look: Look::new(color_scheme::is_dark(), font),
             problem: None,
@@ -154,7 +159,11 @@ impl State {
                 _ => {}
             },
             Message::Key(_) => {}
-            Message::Launched => {
+            Message::Launched(page) => {
+                if let Some(page) = pages::find(&page) {
+                    self.page = page;
+                    self.focus = None;
+                }
                 // A Wayland window cannot raise itself. This is as far as it
                 // may go: the desktop marks it as wanting attention.
                 return window::latest().and_then(|id| {

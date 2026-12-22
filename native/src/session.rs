@@ -24,6 +24,7 @@ const MAX_LENGTH: Duration = Duration::from_secs(5 * 60);
 const MIC_TIMEOUT: Duration = Duration::from_secs(5);
 const ERROR_SHOWN: Duration = Duration::from_secs(2);
 const NOTICE_SHOWN: Duration = Duration::from_millis(1500);
+const NO_MODEL_SHOWN: Duration = Duration::from_millis(2500);
 
 pub enum Event {
     /// The user is done talking.
@@ -67,6 +68,14 @@ pub fn run(
     }
     show(Update::Close);
     result.is_ok()
+}
+
+/// Instead of a dictation, when there is no model to dictate with: sends the
+/// user to the Settings, which open on their own, and closes the pill.
+pub fn ask_for_model(pill: UnboundedSender<Update>) {
+    let _ = pill.unbounded_send(Update::Notice("Choose a model"));
+    std::thread::sleep(NO_MODEL_SHOWN);
+    let _ = pill.unbounded_send(Update::Close);
 }
 
 /// Returns what the user should be told at the end, if anything.

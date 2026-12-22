@@ -5,7 +5,7 @@
 //! process ends, so a socket left behind by a crash is simply replaced.
 
 use std::fs::File;
-use std::io;
+use std::io::{self, Read, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::thread;
@@ -24,15 +24,19 @@ pub struct Instance {
     socket: PathBuf,
 }
 
+/// How long a second launch may take to say its words.
+const WORDS_TIMEOUT: Duration = Duration::from_secs(1);
+const MAX_WORDS: u64 = 64;
+
 /// For a dictation. The other process takes a second launch as "finish".
 pub fn claim() -> io::Result<Claim> {
-    claim_in(&runtime_dir()?, "micfloat-native")
+    claim_in(&runtime_dir()?, "micfloat-native", "")
 }
 
 /// For the Settings window. The other process takes a second launch as "show
-/// yourself".
-pub fn claim_settings() -> io::Result<Claim> {
-    claim_in(&runtime_dir()?, "micfloat-native-settings")
+/// yourself", and gets `words`: the page to show, or nothing.
+pub fn claim_settings(words: &str) -> io::Result<Claim> {
+    claim_in(&runtime_dir()?, "micfloat-native-settings", words)
 }
 
 fn runtime_dir() -> io::Result<PathBuf> {
@@ -41,11 +45,11 @@ fn runtime_dir() -> io::Result<PathBuf> {
         .ok_or_else(|| io::Error::other("XDG_RUNTIME_DIR is not set"))
 }
 
-fn claim_in(dir: &Path, name: &str) -> io::Result<Claim> {
+fn claim_in(dir: &Path, name: &str, words: &str) -> io::Result<Claim> {
     let socket = dir.join(format!("{name}.sock"));
     let lock = File::create(dir.join(format!("{name}.lock")))?;
     if lock.try_lock().is_err() {
-        tell(&socket)?;
+        tell(&socket, words)?;
         return Ok(Claim::Told);
     }
     if let Err(error) = std::fs::remove_file(&socket)
@@ -60,25 +64,32 @@ fn claim_in(dir: &Path, name: &str) -> io::Result<Claim> {
     }))
 }
 
-/// Connecting is the whole message.
-fn tell(socket: &Path) -> io::Result<()> {
+/// Connecting is the message. The words, if any, say more.
+fn tell(socket: &Path, words: &str) -> io::Result<()> {
     // The first process may have the lock but not the socket yet.
     for _ in 0..20 {
-        if UnixStream::connect(socket).is_ok() {
-            return Ok(());
+        if let Ok(mut stream) = UnixStream::connect(socket) {
+            return stream.write_all(words.as_bytes());
         }
         thread::sleep(Duration::from_millis(10));
     }
-    UnixStream::connect(socket).map(drop)
+    UnixStream::connect(socket)?.write_all(words.as_bytes())
 }
 
 impl Instance {
-    /// Calls `on_launch`, from another thread, for every later launch.
-    pub fn on_launch(&self, on_launch: impl Fn() + Send + 'static) -> io::Result<()> {
+    /// Calls `on_launch`, from another thread, for every later launch, with
+    /// the words of that launch.
+    pub fn on_launch(&self, on_launch: impl Fn(String) + Send + 'static) -> io::Result<()> {
         let listener = self.listener.try_clone()?;
         thread::spawn(move || {
-            while listener.accept().is_ok() {
-                on_launch();
+            while let Ok((stream, _)) = listener.accept() {
+                let mut words = String::new();
+                let _ = stream.set_read_timeout(Some(WORDS_TIMEOUT));
+                // Words that do not arrive whole count as none.
+                if stream.take(MAX_WORDS).read_to_string(&mut words).is_err() {
+                    words.clear();
+                }
+                on_launch(words);
             }
         });
         Ok(())
@@ -110,18 +121,21 @@ mod tests {
         // What a crash leaves behind: a socket file nobody listens on.
         drop(UnixListener::bind(dir.join("micfloat-native.sock")).unwrap());
 
-        let instance = first(claim_in(&dir, "micfloat-native"));
+        let instance = first(claim_in(&dir, "micfloat-native", ""));
         let (sender, finished) = mpsc::channel();
         instance
-            .on_launch(move || sender.send(()).unwrap())
+            .on_launch(move |words| sender.send(words).unwrap())
             .unwrap();
-        assert!(matches!(
-            claim_in(&dir, "micfloat-native").unwrap(),
-            Claim::Told
-        ));
-        finished.recv_timeout(Duration::from_secs(1)).unwrap();
+        for words in ["", "models"] {
+            assert!(matches!(
+                claim_in(&dir, "micfloat-native", words).unwrap(),
+                Claim::Told
+            ));
+            let heard = finished.recv_timeout(Duration::from_secs(1)).unwrap();
+            assert_eq!(heard, words);
+        }
         // The Settings window does not get in the way of a dictation.
-        let settings = first(claim_in(&dir, "micfloat-native-settings"));
+        let settings = first(claim_in(&dir, "micfloat-native-settings", ""));
         assert!(finished.try_recv().is_err());
         drop(settings);
 

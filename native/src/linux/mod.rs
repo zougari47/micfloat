@@ -14,7 +14,8 @@ use std::io::{self, Write};
 use std::os::fd::{AsRawFd, FromRawFd};
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::os::unix::process::CommandExt;
+use std::process::{Command, Stdio};
 use std::thread;
 
 /// The name the desktop knows the app by. There has to be an installed desktop
@@ -53,6 +54,17 @@ pub fn open_link(url: &str) {
         Ok(mut opener) => drop(thread::spawn(move || opener.wait())),
         Err(error) => eprintln!("micfloat-native: could not open {url}: {error}"),
     }
+}
+
+/// Opens the Settings window on the given page, as a program of its own that
+/// stays when this one ends.
+pub fn open_settings(page: &str) -> io::Result<()> {
+    Command::new(std::env::current_exe()?)
+        .args(["settings", page])
+        .stdin(Stdio::null())
+        .process_group(0)
+        .spawn()
+        .map(drop)
 }
 
 /// Where the user's settings live.

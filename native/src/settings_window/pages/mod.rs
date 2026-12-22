@@ -32,3 +32,22 @@ pub struct Context<'a> {
 
 /// In the order of the sidebar.
 pub const ALL: &[Page] = &[general::PAGE, models::PAGE, about::PAGE];
+
+/// The place in `ALL` of the page with this name, in small or big letters.
+pub fn find(name: &str) -> Option<usize> {
+    ALL.iter().position(|page| page.name.eq_ignore_ascii_case(name))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pages_are_found_by_name() {
+        assert_eq!(find("general"), Some(0));
+        assert_eq!(find("models"), Some(1));
+        assert_eq!(find("Models"), Some(1));
+        assert_eq!(find(""), None);
+        assert_eq!(find("model"), None);
+    }
+}
