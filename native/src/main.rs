@@ -1,41 +1,115 @@
+mod audio;
 mod linux;
 mod meter;
+mod session;
+mod split;
 mod timing;
+mod transcribe;
 
-use std::sync::Arc;
-use std::time::Duration;
+use std::io::Write;
+use std::path::PathBuf;
+use std::sync::{Arc, mpsc};
+use std::time::Instant;
 
-use iced::futures::channel::mpsc;
-
-use linux::pill::{self, Update};
+use audio::Recording;
+use linux::instance::{self, Claim};
+use linux::pill;
 use meter::Level;
+use session::Event;
+use transcribe::Transcriber;
 
 fn main() {
     timing::start();
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    let result = match args[..] {
+        [] => dictate(),
+        // For testing without a mic.
+        ["transcribe", file] => transcribe_file(file, transcribe::THREADS),
+        ["transcribe", file, threads] => match threads.parse() {
+            Ok(threads) => transcribe_file(file, threads),
+            Err(_) => Err("the thread count is not a number".into()),
+        },
+        _ => Err("this program takes no arguments".into()),
+    };
+    let code = match result {
+        Ok(code) => code,
+        Err(error) => {
+            eprintln!("micfloat-native: {error}");
+            1
+        }
+    };
+    let _ = std::io::stdout().flush();
+    linux::quit(code);
+}
 
-    // Placeholder voice until the mic is wired in.
+fn dictate() -> Result<i32, String> {
+    let instance = match instance::claim() {
+        Ok(Claim::First(instance)) => instance,
+        Ok(Claim::ToldToFinish) => return Ok(0),
+        Err(error) => return Err(format!("could not check for a running instance: {error}")),
+    };
+
+    let (events, receiver) = mpsc::channel();
+    let finish = events.clone();
+    instance
+        .on_finish(move || {
+            let _ = finish.send(Event::Finish);
+        })
+        .map_err(|error| format!("could not listen for a second launch: {error}"))?;
+
     let level = Arc::new(Level::default());
-    let (updates, receiver) = mpsc::unbounded();
-    let voice = level.clone();
-    std::thread::spawn(move || {
-        let _ = updates.unbounded_send(Update::Listening);
-        for step in 0..200 {
-            let loudness = (step as f32 * 0.09).sin().max(0.0) * 0.2;
-            voice.set_from(&[loudness; 16]);
-            std::thread::sleep(Duration::from_millis(20));
-        }
-        for update in [
-            Update::Transcribing,
-            Update::Failed("Placeholder error".into()),
-            Update::Close,
-        ] {
-            let _ = updates.unbounded_send(update);
-            std::thread::sleep(Duration::from_secs(2));
-        }
-    });
+    let (updates, pill_updates) = iced::futures::channel::mpsc::unbounded();
+    let session = {
+        let model_dir = model_dir()?;
+        let level = level.clone();
+        let events = events.clone();
+        std::thread::spawn(move || session::run(model_dir, level, events, receiver, updates))
+    };
 
-    if let Err(error) = pill::run(receiver, level) {
-        eprintln!("micfloat-native: {error}");
-        std::process::exit(1);
+    let cancelled = pill::run(pill_updates, level).map_err(|error| error.to_string())?;
+    if cancelled {
+        return Ok(0);
     }
+    // Normally the session is over by now. If the compositor removed the pill,
+    // stop recording and keep what was said.
+    let _ = events.send(Event::Finish);
+    match session.join() {
+        Ok(Some(text)) => {
+            if !text.is_empty() {
+                // Not `println!`, which panics if nobody reads the output.
+                let _ = writeln!(std::io::stdout(), "{text}");
+            }
+            Ok(0)
+        }
+        _ => Ok(1),
+    }
+}
+
+fn transcribe_file(file: &str, threads: i32) -> Result<i32, String> {
+    let wave = sherpa_onnx::Wave::read(file).ok_or_else(|| format!("could not read {file}"))?;
+    let recording = Recording {
+        samples: wave.samples().to_vec(),
+        sample_rate: wave.sample_rate() as u32,
+    };
+    let start = Instant::now();
+    let transcriber = Transcriber::load(&model_dir()?, threads)?;
+    let loaded = start.elapsed();
+    let text = transcriber.transcribe(&recording);
+    let transcribed = start.elapsed() - loaded;
+    println!("{text}");
+    eprintln!(
+        "audio {:.1} s, {threads} threads, model load {:.3} s, transcription {:.3} s",
+        recording.samples.len() as f32 / recording.sample_rate as f32,
+        loaded.as_secs_f32(),
+        transcribed.as_secs_f32(),
+    );
+    Ok(0)
+}
+
+fn model_dir() -> Result<PathBuf, String> {
+    std::env::var_os("MICFLOAT_MODEL_DIR")
+        .map(PathBuf::from)
+        .or_else(|| Some(linux::data_dir()?.join("micfloat/models/moonshine-base-en")))
+        .ok_or_else(|| "neither MICFLOAT_MODEL_DIR nor HOME is set".into())
 }

@@ -148,6 +148,11 @@ impl Pill {
 
     fn draw_bars(&self, frame: &mut Frame, bars: &Bars) {
         let middle = frame.height() / 2.0;
+        // Full ink tells the user that the mic is really live.
+        let colour = match self.view {
+            View::Starting => self.palette.muted,
+            _ => self.palette.ink,
+        };
         for (i, height) in bars.heights().iter().enumerate() {
             let height = (height * BAR_MAX_HEIGHT).max(BAR_WIDTH);
             let bar = Path::rounded_rectangle(
@@ -155,7 +160,7 @@ impl Pill {
                 Size::new(BAR_WIDTH, height),
                 (BAR_WIDTH / 2.0).into(),
             );
-            frame.fill(&bar, self.palette.ink);
+            frame.fill(&bar, colour);
         }
     }
 
