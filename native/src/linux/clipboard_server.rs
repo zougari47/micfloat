@@ -95,7 +95,9 @@ fn serve() -> Result<(), Box<dyn std::error::Error>> {
     };
     queue.roundtrip(&mut server)?;
 
-    let mut stdin = Some(io::stdin().lock());
+    // Unlike `Stdin` this has no buffer, in which the rest of a long text would
+    // wait unnoticed by `wait`.
+    let mut stdin = Some(File::from(io::stdin().as_fd().try_clone_to_owned()?));
     let mut received = Vec::new();
     while !server.is_done() {
         server.save_changes();
