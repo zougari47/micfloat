@@ -1,6 +1,7 @@
 //! The Settings window: a normal desktop window with a list of pages on the
 //! left and the chosen page on the right. Every change is saved at once.
 
+mod library;
 mod look;
 mod pages;
 mod switch;
@@ -14,11 +15,13 @@ use iced::widget::{Space, button, column, container, row, scrollable, text};
 use iced::window::{self, settings::PlatformSpecific};
 use iced::{Element, Length, Size, Task, Theme, theme};
 
+use crate::download;
 use crate::linux::instance::{self, Claim};
-use crate::linux::{APP_ID, color_scheme};
+use crate::linux::{self, APP_ID, color_scheme};
 use crate::settings::Settings;
+use library::{Action, Library};
 use look::Look;
-use pages::Page;
+use pages::{Context, Page};
 
 const SIZE: Size = Size::new(760.0, 520.0);
 const MIN_SIZE: Size = Size::new(560.0, 380.0);
@@ -30,6 +33,10 @@ pub enum Message {
     Open(usize),
     /// A click on a control.
     Change(fn(&mut Settings)),
+    /// A click on a button of a model, by its place in the catalogue.
+    Model(usize, Action),
+    /// News from a download: the model, which of its downloads, and what.
+    Download(usize, u32, download::Event),
     Key(keyboard::Event),
     /// The Settings were started again.
     Launched,
@@ -47,6 +54,7 @@ pub fn run() -> Result<i32, String> {
     };
     let (sender, messages) = unbounded();
     let launched = sender.clone();
+    let downloads = sender.clone();
     instance
         .on_launch(move || {
             let _ = launched.unbounded_send(Message::Launched);
@@ -61,6 +69,7 @@ pub fn run() -> Result<i32, String> {
     let boot = move || {
         let state = State {
             settings: Settings::load(),
+            library: Library::new(linux::models_dir(), downloads.clone()),
             page: 0,
             focus: None,
             look: Look::new(color_scheme::is_dark(), font),
@@ -101,6 +110,7 @@ pub fn run() -> Result<i32, String> {
 
 struct State {
     settings: Settings,
+    library: Library,
     /// An index into `pages::ALL`.
     page: usize,
     /// What the keyboard is on: first the page names, then the controls of the
@@ -125,6 +135,17 @@ impl State {
             Message::Change(change) => {
                 self.focus = None;
                 self.change(change);
+            }
+            Message::Model(index, action) => {
+                self.focus = None;
+                if self.library.act(index, action, &mut self.settings) {
+                    self.save();
+                }
+            }
+            Message::Download(index, run, event) => {
+                if self.library.hear(index, run, event, &mut self.settings) {
+                    self.save();
+                }
             }
             Message::Key(keyboard::Event::KeyPressed { key, modifiers, .. }) => match key {
                 Key::Named(Named::Tab) => self.move_focus(!modifiers.shift()),
@@ -154,11 +175,26 @@ impl State {
 
     fn change(&mut self, change: fn(&mut Settings)) {
         change(&mut self.settings);
+        self.save();
+    }
+
+    fn save(&mut self) {
         self.problem = self.settings.save().err().map(|error| error.to_string());
     }
 
+    fn context(&self) -> Context<'_> {
+        Context {
+            settings: &self.settings,
+            library: &self.library,
+            look: self.look,
+            focus: self
+                .focus
+                .and_then(|focus| focus.checked_sub(pages::ALL.len())),
+        }
+    }
+
     fn move_focus(&mut self, forward: bool) {
-        let count = pages::ALL.len() + self.page().controls.len();
+        let count = pages::ALL.len() + (self.page().controls)(&self.context()).len();
         self.focus = Some(match (self.focus, forward) {
             (None, true) => 0,
             (None, false) => count - 1,
@@ -172,8 +208,12 @@ impl State {
         match focus.checked_sub(pages::ALL.len()) {
             None => self.page = focus,
             Some(control) => {
-                if let Some(change) = self.page().controls.get(control) {
-                    self.change(*change);
+                let mut controls = (self.page().controls)(&self.context());
+                if control < controls.len() {
+                    // None of them starts a task.
+                    let _ = self.update(controls.swap_remove(control));
+                    // A click takes the focus away, a key keeps it.
+                    self.focus = Some(focus);
                 }
             }
         }
@@ -230,13 +270,10 @@ impl State {
     fn content(&self) -> Element<'_, Message> {
         let look = self.look;
         let page = self.page();
-        let focus = self
-            .focus
-            .and_then(|focus| focus.checked_sub(pages::ALL.len()));
         let mut content = column![
             text(page.name).size(look::TITLE).font(look.semibold()),
             Space::new().height(20),
-            (page.view)(&self.settings, look, focus),
+            (page.view)(&self.context()),
         ]
         .max_width(600);
         if let Some(problem) = &self.problem {

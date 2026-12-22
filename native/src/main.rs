@@ -1,7 +1,9 @@
 mod audio;
+mod download;
 mod linux;
 mod listen;
 mod meter;
+mod models;
 mod pieces;
 mod session;
 mod settings;

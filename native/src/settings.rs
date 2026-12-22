@@ -15,12 +15,15 @@ const HEADER: &str = "# MicFloat settings. The Settings window writes this file.
 pub struct Settings {
     /// Paste the text into the focused app. If false it is only copied.
     pub paste_automatically: bool,
+    /// The id of the speech model to use, from the catalogue in `models`.
+    pub model: String,
 }
 
 impl Default for Settings {
     fn default() -> Self {
         Self {
             paste_automatically: true,
+            model: crate::models::DEFAULT.into(),
         }
     }
 }
@@ -126,6 +129,7 @@ mod tests {
         let settings = Settings::load_from(&dir.join("micfloat/settings.toml"));
         assert_eq!(settings, Settings::default());
         assert!(settings.paste_automatically);
+        assert_eq!(settings.model, "moonshine-base-en");
         assert!(names(&dir).is_empty());
         fs::remove_dir_all(&dir).unwrap();
     }
@@ -146,7 +150,10 @@ mod tests {
         let path = dir.join("settings.toml");
         let text = "from_the_future = 3\npaste_automatically = false\n\n[more]\nwords = [\"a\"]\n";
         fs::write(&path, text).unwrap();
-        assert!(!Settings::load_from(&path).paste_automatically);
+        let settings = Settings::load_from(&path);
+        assert!(!settings.paste_automatically);
+        // A file from before there were models to choose from.
+        assert_eq!(settings.model, crate::models::DEFAULT);
         assert_eq!(names(&dir), ["settings.toml"]);
         fs::remove_dir_all(&dir).unwrap();
     }
@@ -176,6 +183,7 @@ mod tests {
         let path = dir.join("micfloat/settings.toml");
         let settings = Settings {
             paste_automatically: false,
+            model: "parakeet-tdt-0.6b-v2-en".into(),
         };
         settings.save_to(&path).unwrap();
         assert_eq!(Settings::load_from(&path), settings);
@@ -185,6 +193,7 @@ mod tests {
         assert_eq!(names(&dir.join("micfloat")), ["settings.toml"]);
         let text = fs::read_to_string(&path).unwrap();
         assert!(text.starts_with('#') && text.contains("paste_automatically = true"));
+        assert!(text.contains("model = \"moonshine-base-en\""));
         fs::remove_dir_all(&dir).unwrap();
     }
 }

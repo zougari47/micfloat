@@ -6,14 +6,17 @@
 
 use iced::font::{Family, Weight};
 use iced::theme::Palette;
-use iced::widget::{button, container, scrollable};
+use iced::widget::{button, container, progress_bar, scrollable};
 use iced::{Border, Color, Font, Theme, border};
+
+use super::widgets::Role;
 
 pub const TITLE: f32 = 24.0;
 pub const TEXT: f32 = 14.0;
 pub const SMALL: f32 = 12.5;
 const CARD_RADIUS: f32 = 14.0;
 pub const ROW_RADIUS: f32 = 9.0;
+const BUTTON_RADIUS: f32 = 8.0;
 
 #[derive(Debug, Clone, Copy)]
 pub struct Look {
@@ -37,6 +40,10 @@ pub struct Look {
     /// Around what the keyboard is on.
     pub focus: Color,
     pub error: Color,
+    /// A main button under the pointer. At rest it has the colour of ink.
+    pub main_hover: Color,
+    /// Behind a small label such as "In use".
+    pub badge: Color,
     pub switch_on: Color,
     pub switch_off: Color,
     pub knob_on: Color,
@@ -69,6 +76,8 @@ impl Look {
                 chosen: Color::from_rgb8(0x2f, 0x2d, 0x2a),
                 focus: Color::from_rgb8(0xe3, 0xa8, 0x62),
                 error: Color::from_rgb8(0xff, 0x7b, 0x72),
+                main_hover: Color::from_rgb8(0xd9, 0xd2, 0xc2),
+                badge: Color::from_rgb8(0x45, 0x40, 0x3a),
                 switch_on: Color::from_rgb8(0xf4, 0xee, 0xdf),
                 switch_off: Color::from_rgb8(0x4a, 0x45, 0x3f),
                 knob_on: Color::from_rgb8(0x24, 0x22, 0x20),
@@ -89,6 +98,8 @@ impl Look {
                 chosen: Color::from_rgb8(0xe0, 0xd8, 0xc7),
                 focus: Color::from_rgb8(0xb8, 0x74, 0x2e),
                 error: Color::from_rgb8(0xc0, 0x2b, 0x2b),
+                main_hover: Color::from_rgb8(0x4a, 0x44, 0x3c),
+                badge: Color::from_rgb8(0xe0, 0xd8, 0xc7),
                 switch_on: Color::from_rgb8(0x2b, 0x27, 0x22),
                 switch_off: Color::from_rgb8(0xcf, 0xc3, 0xa9),
                 knob_on: Color::from_rgb8(0xff, 0xfd, 0xf7),
@@ -181,6 +192,63 @@ impl Look {
                 radius: ROW_RADIUS.into(),
             },
             ..button::Style::default()
+        }
+    }
+
+    /// A button with a word on it.
+    pub fn action(&self, role: Role, focused: bool, status: button::Status) -> button::Style {
+        let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
+        let (background, text_color, edge) = match (role, hovered) {
+            (Role::Main, false) => (self.ink, self.card, self.ink),
+            (Role::Main, true) => (self.main_hover, self.card, self.main_hover),
+            (Role::Plain, false) => (self.card, self.ink, self.line),
+            (Role::Plain, true) => (self.row_hover, self.ink, self.line),
+            (Role::Danger, false) => (self.card, self.error, self.line),
+            (Role::Danger, true) => (self.row_hover, self.error, self.line),
+        };
+        button::Style {
+            background: Some(background.into()),
+            text_color,
+            border: Border {
+                color: if focused { self.focus } else { edge },
+                width: if focused { 2.0 } else { 1.0 },
+                radius: BUTTON_RADIUS.into(),
+            },
+            snap: true,
+            ..button::Style::default()
+        }
+    }
+
+    /// A quiet word that can be clicked.
+    pub fn link(&self, focused: bool, status: button::Status) -> button::Style {
+        let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
+        button::Style {
+            background: hovered.then(|| self.row_hover.into()),
+            text_color: if hovered { self.ink } else { self.muted },
+            border: Border {
+                color: if focused { self.focus } else { self.line },
+                width: if focused { 2.0 } else { 1.0 },
+                radius: BUTTON_RADIUS.into(),
+            },
+            snap: true,
+            ..button::Style::default()
+        }
+    }
+
+    pub fn badge(&self) -> container::Style {
+        container::Style {
+            background: Some(self.badge.into()),
+            text_color: Some(self.ink),
+            border: border::rounded(99),
+            ..container::Style::default()
+        }
+    }
+
+    pub fn progress(&self) -> progress_bar::Style {
+        progress_bar::Style {
+            background: self.line.into(),
+            bar: self.ink.into(),
+            border: border::rounded(3),
         }
     }
 

@@ -1,7 +1,7 @@
 //! The parts that pages are built from.
 
 use iced::widget::canvas::{self, Canvas, Frame, Path};
-use iced::widget::{Space, button, column, container, row, text};
+use iced::widget::{Space, button, column, container, progress_bar, row, text};
 use iced::{Element, Length, Point, Rectangle, Renderer, Size, Theme, mouse};
 
 use super::Message;
@@ -95,6 +95,56 @@ pub fn note_row(look: Look, title: &'static str, words: &'static str) -> Part {
     )
     .padding([11, 12])
     .into()
+}
+
+/// How much a button asks to be pressed.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Role {
+    /// What the user most likely wants.
+    Main,
+    Plain,
+    /// Destroys something.
+    Danger,
+}
+
+/// A button with a word on it. `focused` draws the keyboard's ring.
+pub fn action(
+    look: Look,
+    label: &'static str,
+    role: Role,
+    focused: bool,
+    message: Message,
+) -> Part {
+    button(text(label).size(13).font(look.medium()))
+        .padding([6, 14])
+        .on_press(message)
+        .style(move |_, status| look.action(role, focused, status))
+        .into()
+}
+
+/// A quiet word that opens something.
+pub fn link(look: Look, label: &'static str, focused: bool, message: Message) -> Part {
+    button(text(label).size(look::SMALL))
+        .padding([3, 8])
+        .on_press(message)
+        .style(move |_, status| look.link(focused, status))
+        .into()
+}
+
+/// A small label that tells the state of something.
+pub fn badge(look: Look, words: &'static str) -> Part {
+    container(text(words).size(11.5).font(look.medium()))
+        .padding([2, 8])
+        .style(move |_| look.badge())
+        .into()
+}
+
+/// A bar that fills from the left. `done` is from 0 to 1.
+pub fn progress(look: Look, done: f32) -> Part {
+    progress_bar(0.0..=1.0, done)
+        .girth(6)
+        .style(move |_| look.progress())
+        .into()
 }
 
 /// The pill with its bars, small, as the sign of the app.

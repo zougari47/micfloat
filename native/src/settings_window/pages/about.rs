@@ -1,17 +1,16 @@
 use iced::Element;
 
-use super::Page;
-use crate::settings::Settings;
-use crate::settings_window::look::Look;
+use super::{Context, Page};
 use crate::settings_window::{Message, widgets};
 
 pub const PAGE: Page = Page {
     name: "About",
     view,
-    controls: &[],
+    controls: |_| Vec::new(),
 };
 
-fn view(_: &Settings, look: Look, _: Option<usize>) -> Element<'static, Message> {
+fn view(context: &Context) -> Element<'static, Message> {
+    let look = context.look;
     widgets::page(vec![
         widgets::card(
             look,
@@ -30,7 +29,7 @@ fn view(_: &Settings, look: Look, _: Option<usize>) -> Element<'static, Message>
         widgets::card(
             look,
             vec![
-                widgets::fact_row(look, "Speech recognition", "Moonshine, run by sherpa-onnx"),
+                widgets::fact_row(look, "Speech recognition", "sherpa-onnx"),
                 widgets::fact_row(look, "Voice detection", "Silero VAD"),
                 widgets::fact_row(look, "Interface", "iced"),
             ],

@@ -8,10 +8,14 @@ pub mod instance;
 pub mod keyboard;
 pub mod pill;
 
+use std::ffi::CString;
 use std::fs::File;
 use std::io::{self, Write};
 use std::os::fd::{AsRawFd, FromRawFd};
-use std::path::PathBuf;
+use std::os::unix::ffi::OsStrExt;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::thread;
 
 /// The name the desktop knows the app by. There has to be an installed desktop
 /// file with this name: see `packaging/linux`.
@@ -20,6 +24,35 @@ pub const APP_ID: &str = "com.alpha.micfloat.native";
 /// Where installed data such as speech models lives.
 pub fn data_dir() -> Option<PathBuf> {
     base_dir("XDG_DATA_HOME", ".local/share")
+}
+
+/// Where the speech models are installed, each in a directory of its own.
+pub fn models_dir() -> Option<PathBuf> {
+    Some(data_dir()?.join("micfloat/models"))
+}
+
+/// The bytes that can still be written to the disk that holds `path`.
+pub fn free_space(path: &Path) -> Option<u64> {
+    let path = CString::new(path.as_os_str().as_bytes()).ok()?;
+    // SAFETY: the path is a C string, and `statvfs` only writes to `facts`,
+    // for which all zeros is a valid value.
+    let facts = unsafe {
+        let mut facts: libc::statvfs = std::mem::zeroed();
+        if libc::statvfs(path.as_ptr(), &mut facts) != 0 {
+            return None;
+        }
+        facts
+    };
+    Some(facts.f_bavail as u64 * facts.f_frsize as u64)
+}
+
+/// Shows a web page in the user's browser.
+pub fn open_link(url: &str) {
+    match Command::new("xdg-open").arg(url).spawn() {
+        // Waiting for it leaves no dead process behind.
+        Ok(mut opener) => drop(thread::spawn(move || opener.wait())),
+        Err(error) => eprintln!("micfloat-native: could not open {url}: {error}"),
+    }
 }
 
 /// Where the user's settings live.
@@ -60,4 +93,15 @@ pub fn memory_file(data: &[u8]) -> io::Result<(File, String)> {
 pub fn quit(code: i32) -> ! {
     // SAFETY: `_exit` takes any status and never returns.
     unsafe { libc::_exit(code) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn free_space_is_known_where_there_is_a_disk() {
+        assert!(free_space(&std::env::temp_dir()).is_some_and(|bytes| bytes > 0));
+        assert_eq!(free_space(Path::new("/there/is/no/such/place")), None);
+    }
 }
