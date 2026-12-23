@@ -11,7 +11,7 @@ Dictation app for Linux: the user holds a key and speaks, and the text is pasted
 
 ## One program, several processes
 
-`src/main.rs` picks the role from the arguments. The roles start each other through `std::env::current_exe()`.
+`src/main.rs` picks the role from the arguments. The roles start each other through `linux::program()`, the path that `main` works out at the start. Use it for every new spawn: once an update has replaced the program file, `std::env::current_exe()` names a deleted file.
 
 | Arguments | Role |
 |---|---|
@@ -23,7 +23,7 @@ Dictation app for Linux: the user holds a key and speaks, and the text is pasted
 
 Each role stays single through a lock and a socket in `$XDG_RUNTIME_DIR` (`src/linux/instance.rs`).
 
-A helper whose program file was replaced can no longer start a dictation, because `current_exe()` then names a deleted file. `install.sh` therefore starts a running helper again after it replaces the program.
+A helper that outlives an update starts the new program for each dictation, but is itself still the old version. `install.sh` therefore starts a running helper again after it replaces the program.
 
 ## Layout
 

@@ -39,6 +39,8 @@ use transcribe::Transcriber;
 
 fn main() {
     timing::start();
+    // Asked now, while the answer is right: an update can replace the file.
+    let _ = linux::program();
     let args: Vec<String> = std::env::args().skip(1).collect();
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     let result = match args[..] {

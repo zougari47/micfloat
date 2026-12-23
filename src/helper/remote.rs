@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use super::status::Status;
 use super::{CONFIGURE, QUIT};
-use crate::linux::{autostart, instance};
+use crate::linux::{self, autostart, instance};
 
 /// How often `watch` looks at the helper.
 const WATCH_INTERVAL: Duration = Duration::from_secs(1);
@@ -57,7 +57,7 @@ pub fn turn_on() -> io::Result<()> {
         return Ok(());
     }
     // As a program of its own, which stays when the Settings are closed.
-    let helper = Command::new(std::env::current_exe()?)
+    let helper = Command::new(linux::program()?)
         .arg("helper")
         .stdin(Stdio::null())
         .stdout(Stdio::null())

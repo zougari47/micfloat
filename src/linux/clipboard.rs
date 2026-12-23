@@ -70,7 +70,9 @@ impl Clipboard {
     /// Starts the clipboard process, which begins by saving what the user has
     /// on the clipboard. It ends by itself if it is never given a text.
     pub fn open() -> Result<Self, String> {
-        // Unlike the program's path, this works even after an update.
+        // The file that this process runs, even after an update has put a new
+        // one in its place: the two talk to each other, so they have to be of
+        // the same version.
         let mut server = Command::new("/proc/self/exe")
             .arg(SERVER_ARGUMENT)
             .stdin(Stdio::piped())

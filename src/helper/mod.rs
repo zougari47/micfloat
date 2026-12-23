@@ -21,6 +21,7 @@ use std::sync::{Arc, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use crate::linux;
 use crate::linux::instance::{self, Claim};
 use crate::linux::shortcuts::{Closed, News, Problem, Shortcuts};
 use crate::settings::Settings;
@@ -55,7 +56,7 @@ pub fn run() -> Result<i32, String> {
         Ok(Claim::Told) => return Ok(0),
         Err(error) => return Err(format!("could not check for a running helper: {error}")),
     };
-    let program = std::env::current_exe().map_err(|error| error.to_string())?;
+    let program = linux::program().map_err(|error| error.to_string())?.to_path_buf();
     leave_no_files(instance.socket());
 
     let wake = Arc::new(Wake::new().map_err(|error| error.to_string())?);

@@ -9,9 +9,9 @@ use std::path::{Path, PathBuf};
 const NAME: &str = "com.alpha.micfloat.helper.desktop";
 
 /// Makes the helper start with the computer, as this program in the place
-/// where it is now.
+/// where it is installed.
 pub fn enable() -> io::Result<()> {
-    enable_in(&path()?, &std::env::current_exe()?)
+    enable_in(&path()?, super::program()?)
 }
 
 /// Stops the helper from starting with the computer.

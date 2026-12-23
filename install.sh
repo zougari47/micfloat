@@ -392,8 +392,8 @@ install_program() {
         say "Installed: $BIN"
     fi
 
-    # A helper that was started from the old file cannot start a dictation
-    # any more: it has to be started again, from the new file.
+    # A helper that was started from the old file is still the old version:
+    # it is started again, from the new file.
     if [ "$restart_helper" = 1 ]; then
         "$BIN" helper stop >/dev/null 2>&1 || true
         tries=0

@@ -12,7 +12,7 @@ pub mod pill;
 pub mod portal;
 pub mod shortcuts;
 
-use std::ffi::CString;
+use std::ffi::{CString, OsStr};
 use std::fs::File;
 use std::io::{self, Write};
 use std::os::fd::{AsRawFd, FromRawFd};
@@ -20,6 +20,7 @@ use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::os::unix::process::CommandExt;
 use std::process::{Command, Stdio};
+use std::sync::OnceLock;
 use std::thread;
 
 /// The name the desktop knows the app by. There has to be an installed desktop
@@ -60,10 +61,44 @@ pub fn open_link(url: &str) {
     }
 }
 
+/// What Linux writes after the name of a program file that is gone.
+const DELETED: &str = " (deleted)";
+
+/// The file to start this program from: for another role, and for the file
+/// that starts the helper with the computer.
+///
+/// `main` asks first, so that the path is worked out while it is right. An
+/// update puts a new file in the place of the program, and from then on the
+/// system says that the file of this process was deleted. The path from the
+/// start stays good, and starts the new program.
+pub fn program() -> io::Result<&'static Path> {
+    static PROGRAM: OnceLock<Result<PathBuf, String>> = OnceLock::new();
+    PROGRAM
+        .get_or_init(|| match std::env::current_exe() {
+            Ok(named) => Ok(startable(named, Path::exists)),
+            Err(error) => Err(error.to_string()),
+        })
+        .as_deref()
+        .map_err(|error| io::Error::other(error.clone()))
+}
+
+/// The path to start the program from, given what the system calls its file.
+/// For a process whose file was replaced before it asked, that is the place
+/// where the file was: the name without the system's note.
+fn startable(named: PathBuf, exists: impl Fn(&Path) -> bool) -> PathBuf {
+    if exists(&named) {
+        return named;
+    }
+    match named.as_os_str().as_bytes().strip_suffix(DELETED.as_bytes()) {
+        Some(place) if !place.is_empty() => PathBuf::from(OsStr::from_bytes(place)),
+        _ => named,
+    }
+}
+
 /// Opens the Settings window on the given page, as a program of its own that
 /// stays when this one ends.
 pub fn open_settings(page: &str) -> io::Result<()> {
-    Command::new(std::env::current_exe()?)
+    Command::new(program()?)
         .args(["settings", page])
         .stdin(Stdio::null())
         .process_group(0)
@@ -163,6 +198,34 @@ pub fn quit(code: i32) -> ! {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_program_is_started_from_the_place_of_a_replaced_file() {
+        let gone = |_: &Path| false;
+        let there = |_: &Path| true;
+        let replaced = || PathBuf::from("/home/me/.local/bin/micfloat (deleted)");
+        assert_eq!(
+            startable(replaced(), gone),
+            Path::new("/home/me/.local/bin/micfloat")
+        );
+        // A file that really has such a name keeps it.
+        assert_eq!(startable(replaced(), there), replaced());
+        let usual = || PathBuf::from("/usr/bin/micfloat");
+        assert_eq!(startable(usual(), there), usual());
+        // The program was removed: there is nothing better than its old path.
+        assert_eq!(startable(usual(), gone), usual());
+        assert_eq!(
+            startable(PathBuf::from(" (deleted)"), gone),
+            Path::new(" (deleted)")
+        );
+    }
+
+    #[test]
+    fn the_program_is_a_file_and_stays_the_same() {
+        let program = program().unwrap();
+        assert!(program.is_file(), "{}", program.display());
+        assert!(std::ptr::eq(program, super::program().unwrap()));
+    }
 
     #[test]
     fn only_unchanged_read_only_parts_of_files_are_forgotten() {
