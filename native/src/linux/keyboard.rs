@@ -4,7 +4,6 @@
 //! normal apps. The user allows it once. The portal then hands out a token that
 //! gets the next session without asking, and each token works only once.
 
-use std::collections::HashMap;
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
 use std::os::unix::fs::OpenOptionsExt;
@@ -16,18 +15,14 @@ use std::time::{Duration, Instant};
 use dbus::arg::{PropMap, RefArg, Variant, prop_cast};
 use dbus::channel::{BusType, Channel};
 use dbus::{Message, Path};
+
+use super::portal::{self, Answer, CALL_TIMEOUT, OBJECT, SERVICE};
 use wayland_client::globals::{GlobalListContents, registry_queue_init};
 use wayland_client::protocol::wl_registry::WlRegistry;
 use wayland_client::{Connection, Dispatch, Proxy, QueueHandle};
 use wayland_protocols_plasma::keystate::client::org_kde_kwin_keystate::{self, OrgKdeKwinKeystate};
 
-use crate::timing;
-
-const SERVICE: &str = "org.freedesktop.portal.Desktop";
-const OBJECT: &str = "/org/freedesktop/portal/desktop";
 const INTERFACE: &str = "org.freedesktop.portal.RemoteDesktop";
-const REGISTRY: &str = "org.freedesktop.host.portal.Registry";
-const CALL_TIMEOUT: Duration = Duration::from_secs(10);
 
 const KEYBOARD: u32 = 1;
 const UNTIL_REVOKED: u32 = 2;
@@ -69,7 +64,7 @@ impl Keyboard {
     /// user has answered the desktop's question.
     pub fn open() -> Result<Self, String> {
         let bus = Channel::get_private(BusType::Session).map_err(|error| error.to_string())?;
-        register(&bus);
+        portal::register(&bus);
 
         let created = request(&bus, "CreateSession", |call, mut options| {
             options.insert("session_handle_token".into(), text("micfloat"));
@@ -131,25 +126,6 @@ impl Keyboard {
     }
 }
 
-/// Tells the portal which app this is. Otherwise it guesses from how the program
-/// was launched, and a permission given to one way of launching it does not
-/// count for the others.
-///
-/// This has to come before all other portal calls. It fails where the portal is
-/// too old or the app's desktop file is not installed, which leaves the guess.
-fn register(bus: &Channel) {
-    let registered = Message::new_method_call(SERVICE, OBJECT, REGISTRY, "Register")
-        .map(|call| call.append2(super::APP_ID, PropMap::new()))
-        .and_then(|call| {
-            bus.send_with_reply_and_block(call, CALL_TIMEOUT)
-                .map_err(|error| error.to_string())
-        });
-    match registered {
-        Ok(_) => timing::mark("app registered"),
-        Err(error) => timing::mark(&format!("app not registered: {error}")),
-    }
-}
-
 fn portal_call(method: &str) -> Result<Message, String> {
     Message::new_method_call(SERVICE, OBJECT, INTERFACE, method)
 }
@@ -164,30 +140,12 @@ fn request(
     method: &str,
     arguments: impl FnOnce(Message, PropMap) -> Message,
 ) -> Result<PropMap, String> {
-    let failed = |reason: String| format!("the desktop portal refused {method}: {reason}");
-    // The signal is addressed to this connection, so it needs no match rule.
-    let call = arguments(portal_call(method)?, HashMap::new());
-    let reply = bus
-        .send_with_reply_and_block(call, CALL_TIMEOUT)
-        .map_err(|error| failed(error.to_string()))?;
-    let handle: Path = reply.read1().map_err(|error| failed(error.to_string()))?;
-    while bus.is_connected() {
-        let message = bus
-            .blocking_pop_message(Duration::from_secs(60))
-            .map_err(|error| failed(error.to_string()))?;
-        let Some(message) = message else { continue };
-        if message.member().as_deref() != Some("Response") || message.path() != Some(handle.clone())
-        {
-            continue;
-        }
-        return match message.read2::<u32, PropMap>() {
-            Ok((0, results)) => Ok(results),
-            Ok((1, _)) => Err(failed("not allowed by the user".into())),
-            Ok((code, _)) => Err(failed(format!("code {code}"))),
-            Err(error) => Err(failed(error.to_string())),
-        };
+    match portal::request(bus, INTERFACE, method, arguments, || {})? {
+        Answer::Results(results) => Ok(results),
+        Answer::Declined => Err(format!(
+            "the desktop portal refused {method}: not allowed by the user"
+        )),
     }
-    Err(failed("the connection was closed".into()))
 }
 
 fn token_file() -> Option<PathBuf> {

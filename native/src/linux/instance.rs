@@ -1,5 +1,6 @@
 //! Makes sure only one dictation runs, and lets a second launch end it. The
-//! Settings window uses the same idea, with files of its own, to stay single.
+//! Settings window and the helper use the same idea, each with files of its
+//! own, to stay single.
 //!
 //! The lock file decides who is first. The kernel releases it however the
 //! process ends, so a socket left behind by a crash is simply replaced.
@@ -28,15 +29,41 @@ pub struct Instance {
 const WORDS_TIMEOUT: Duration = Duration::from_secs(1);
 const MAX_WORDS: u64 = 64;
 
+const DICTATION: &str = "micfloat-native";
+const HELPER: &str = "micfloat-native-helper";
+
 /// For a dictation. The other process takes a second launch as "finish".
 pub fn claim() -> io::Result<Claim> {
-    claim_in(&runtime_dir()?, "micfloat-native", "")
+    claim_in(&runtime_dir()?, DICTATION, "")
 }
 
 /// For the Settings window. The other process takes a second launch as "show
 /// yourself", and gets `words`: the page to show, or nothing.
 pub fn claim_settings(words: &str) -> io::Result<Claim> {
     claim_in(&runtime_dir()?, "micfloat-native-settings", words)
+}
+
+/// For the helper that waits for the key. The other process takes the words
+/// as a command, and no words as a question whether it is there.
+pub fn claim_helper() -> io::Result<Claim> {
+    claim_in(&runtime_dir()?, HELPER, "")
+}
+
+/// Tells the running dictation that the user is done, as a second launch
+/// does. False if no dictation listens.
+pub fn finish_dictation() -> bool {
+    runtime_dir().is_ok_and(|dir| say(&dir.join(format!("{DICTATION}.sock")), "").is_ok())
+}
+
+/// Gives the helper a command, or with no words only finds out whether it
+/// runs. False if no helper listens.
+pub fn tell_helper(words: &str) -> bool {
+    runtime_dir().is_ok_and(|dir| say(&dir.join(format!("{HELPER}.sock")), words).is_ok())
+}
+
+/// A file in the same place as the files of the helper.
+pub fn helper_file(suffix: &str) -> io::Result<PathBuf> {
+    Ok(runtime_dir()?.join(format!("{HELPER}.{suffix}")))
 }
 
 fn runtime_dir() -> io::Result<PathBuf> {
@@ -68,15 +95,24 @@ fn claim_in(dir: &Path, name: &str, words: &str) -> io::Result<Claim> {
 fn tell(socket: &Path, words: &str) -> io::Result<()> {
     // The first process may have the lock but not the socket yet.
     for _ in 0..20 {
-        if let Ok(mut stream) = UnixStream::connect(socket) {
-            return stream.write_all(words.as_bytes());
+        if say(socket, words).is_ok() {
+            return Ok(());
         }
         thread::sleep(Duration::from_millis(10));
     }
+    say(socket, words)
+}
+
+fn say(socket: &Path, words: &str) -> io::Result<()> {
     UnixStream::connect(socket)?.write_all(words.as_bytes())
 }
 
 impl Instance {
+    /// Where later launches reach this one.
+    pub fn socket(&self) -> &Path {
+        &self.socket
+    }
+
     /// Calls `on_launch`, from another thread, for every later launch, with
     /// the words of that launch.
     pub fn on_launch(&self, on_launch: impl Fn(String) + Send + 'static) -> io::Result<()> {
@@ -134,6 +170,8 @@ mod tests {
             let heard = finished.recv_timeout(Duration::from_secs(1)).unwrap();
             assert_eq!(heard, words);
         }
+        // Nobody listens where there is no instance.
+        assert!(say(&dir.join("micfloat-native-helper.sock"), "quit").is_err());
         // The Settings window does not get in the way of a dictation.
         let settings = first(claim_in(&dir, "micfloat-native-settings", ""));
         assert!(finished.try_recv().is_err());

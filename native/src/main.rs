@@ -1,6 +1,7 @@
 mod audio;
 mod download;
 mod engine;
+mod helper;
 mod linux;
 mod listen;
 mod meter;
@@ -45,6 +46,10 @@ fn main() {
         ["settings"] => settings_window::run(None),
         // Opens on the named page, for example `settings models`.
         ["settings", page] => settings_window::run(Some(page)),
+        // Waits in the background for the key: see `helper`.
+        ["helper"] => helper::run(),
+        ["helper", "status"] => Ok(helper::report()),
+        ["helper", "stop"] => Ok(helper::stop()),
         // For internal use: see `linux::clipboard`.
         [clipboard::SERVER_ARGUMENT] => {
             clipboard_server::run();

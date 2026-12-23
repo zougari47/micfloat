@@ -22,6 +22,7 @@ pub struct Settings {
     /// The id of the speech model to use, from the catalogue in `models`.
     pub model: String,
     pub transcription: Transcription,
+    pub shortcut: Shortcut,
     pub pill: Pill,
     /// The user's own words, see `words`. Last, because TOML wants lists of
     /// tables after the plain keys.
@@ -38,6 +39,37 @@ pub enum Transcription {
     Offline,
     /// By the online service, which gets the recording.
     Online,
+}
+
+/// The key that starts a dictation from anywhere. The helper that waits for
+/// it reads the mode at every press, so a change needs no restart.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct Shortcut {
+    /// Whether the helper runs, and starts with the computer.
+    pub enabled: bool,
+    pub mode: ShortcutMode,
+}
+
+/// What pressing and releasing the key do.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ShortcutMode {
+    /// Held, the key works as in `Hold`. Tapped, it works as in `Tap`.
+    #[default]
+    HoldOrTap,
+    /// The dictation lasts as long as the key is down.
+    Hold,
+    /// One press starts the dictation and the next one finishes it.
+    Tap,
+}
+
+impl Default for Shortcut {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            mode: ShortcutMode::default(),
+        }
+    }
 }
 
 /// How the pill looks and where it is. A running pill keeps its look: these
@@ -87,6 +119,7 @@ impl Default for Settings {
             paste_automatically: true,
             model: crate::models::DEFAULT.into(),
             transcription: Transcription::Offline,
+            shortcut: Shortcut::default(),
             pill: Pill::default(),
             words: Vec::new(),
         }
@@ -135,6 +168,7 @@ impl Settings {
 
     fn from_table(table: &Table) -> Self {
         let default = Self::default();
+        let shortcut = key(table, "shortcut").unwrap_or_else(Table::new);
         let pill = key(table, "pill").unwrap_or_else(Table::new);
         let words = key(table, "words").unwrap_or_else(Vec::<Value>::new);
         Self {
@@ -142,6 +176,10 @@ impl Settings {
                 .unwrap_or(default.paste_automatically),
             model: key(table, "model").unwrap_or(default.model),
             transcription: key(table, "transcription").unwrap_or_default(),
+            shortcut: Shortcut {
+                enabled: key(&shortcut, "enabled").unwrap_or(default.shortcut.enabled),
+                mode: key(&shortcut, "mode").unwrap_or_default(),
+            },
             pill: Pill {
                 color: key(&pill, "color").unwrap_or_default(),
                 size: key(&pill, "size").unwrap_or_default(),
@@ -241,6 +279,8 @@ mod tests {
         assert!(settings.paste_automatically);
         assert_eq!(settings.model, "moonshine-base-en");
         assert_eq!(settings.transcription, Transcription::Offline);
+        assert!(settings.shortcut.enabled);
+        assert_eq!(settings.shortcut.mode, ShortcutMode::HoldOrTap);
         assert_eq!(settings.pill, Pill::default());
         assert!(settings.words.is_empty());
         assert!(names(&dir).is_empty());
@@ -354,6 +394,10 @@ mod tests {
             paste_automatically: false,
             model: "parakeet-tdt-0.6b-v2-en".into(),
             transcription: Transcription::Online,
+            shortcut: Shortcut {
+                enabled: false,
+                mode: ShortcutMode::Tap,
+            },
             pill: Pill {
                 color: PillColor::Lavender,
                 size: PillSize::Large,
@@ -397,6 +441,41 @@ mod tests {
         online.save_to(&path).unwrap();
         let text = fs::read_to_string(&path).unwrap();
         assert!(text.contains("transcription = \"online\"") && !text.contains("key"));
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn the_shortcut_is_saved_in_words_and_a_wrong_value_costs_only_itself() {
+        let dir = dir("shortcut");
+        let path = dir.join("settings.toml");
+        Settings::default().save_to(&path).unwrap();
+        let text = fs::read_to_string(&path).unwrap();
+        let shortcut = "\n[shortcut]\nenabled = true\nmode = \"hold_or_tap\"\n";
+        assert!(text.contains(shortcut), "{text}");
+
+        let modes = [
+            ("\"hold\"", ShortcutMode::Hold),
+            ("\"tap\"", ShortcutMode::Tap),
+            ("\"hold_or_tap\"", ShortcutMode::HoldOrTap),
+            ("\"Hold\"", ShortcutMode::HoldOrTap),
+            ("\"toggle\"", ShortcutMode::HoldOrTap),
+            ("3", ShortcutMode::HoldOrTap),
+        ];
+        for (value, mode) in modes {
+            let text = format!("[shortcut]\nenabled = false\nmode = {value}\n");
+            fs::write(&path, text).unwrap();
+            let settings = Settings::load_from(&path);
+            assert_eq!(settings.shortcut.mode, mode, "{value}");
+            assert!(!settings.shortcut.enabled);
+        }
+        let wrong = "[shortcut]\nenabled = \"no\"\nmode = \"tap\"\n";
+        for text in [wrong, "shortcut = 1\n"] {
+            fs::write(&path, format!("model = \"m\"\n{text}")).unwrap();
+            let settings = Settings::load_from(&path);
+            assert!(settings.shortcut.enabled, "{text}");
+            assert_eq!(settings.model, "m");
+        }
+        assert_eq!(names(&dir), ["settings.toml"]);
         fs::remove_dir_all(&dir).unwrap();
     }
 

@@ -8,6 +8,8 @@ pub mod instance;
 pub mod key_file;
 pub mod keyboard;
 pub mod pill;
+pub mod portal;
+pub mod shortcuts;
 
 use std::ffi::CString;
 use std::fs::File;
@@ -101,6 +103,55 @@ pub fn memory_file(data: &[u8]) -> io::Result<(File, String)> {
     Ok((file, path))
 }
 
+/// Lets go of the parts of the program that are in memory only because they
+/// were run or read. What is needed again comes back by itself, from the copy
+/// of the files that the system keeps anyway. For a program that then sleeps
+/// for hours.
+pub fn forget_what_was_read() {
+    let Ok(maps) = std::fs::read_to_string("/proc/self/smaps") else {
+        return;
+    };
+    for (start, end) in unchanged_file_parts(&maps) {
+        // SAFETY: the range is a whole mapping of this process, read a moment
+        // ago. Every page in it is still as in its file, so the advice loses
+        // nothing: the next use reads the page from the file again.
+        unsafe { libc::madvise(start as *mut libc::c_void, end - start, libc::MADV_DONTNEED) };
+    }
+}
+
+/// The address ranges, in the text of `/proc/self/smaps`, that come from a
+/// file, cannot be written to, and hold no page that was ever changed.
+fn unchanged_file_parts(smaps: &str) -> Vec<(usize, usize)> {
+    let mut parts = Vec::new();
+    // The range of the mapping that the lines are about, if it is wanted.
+    let mut wanted = None;
+    for line in smaps.lines() {
+        let mut words = line.split_ascii_whitespace();
+        let Some(first) = words.next() else { continue };
+        if let Some(pages) = first.strip_suffix(':') {
+            // A fact about the mapping, such as "Anonymous:  0 kB". Changed
+            // pages are no longer the file's: they count as anonymous.
+            if pages == "Anonymous"
+                && words.next() == Some("0")
+                && let Some(range) = wanted.take()
+            {
+                parts.push(range);
+            }
+            continue;
+        }
+        // The first line of a mapping: "start-end r-xp offset device inode /path".
+        let address = |text| usize::from_str_radix(text, 16).ok();
+        let range = first
+            .split_once('-')
+            .and_then(|(start, end)| Some((address(start)?, address(end)?)));
+        let flags = words.next().unwrap_or_default();
+        let from_a_file = words.nth(3).is_some_and(|path| path.starts_with('/'));
+        let read_only = flags.starts_with('r') && !flags.contains('w') && flags.ends_with('p');
+        wanted = range.filter(|(start, end)| from_a_file && read_only && start < end);
+    }
+    parts
+}
+
 /// Ends the process at once. The usual exit runs the C++ destructors of the
 /// speech library, which is not safe while its threads may still be working.
 pub fn quit(code: i32) -> ! {
@@ -111,6 +162,52 @@ pub fn quit(code: i32) -> ! {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_unchanged_read_only_parts_of_files_are_forgotten() {
+        let smaps = "\
+55d0a1000000-55d0a1400000 r--p 00000000 103:02 1234 /usr/bin/micfloat-native
+Size:               4096 kB
+Rss:                3000 kB
+Anonymous:             0 kB
+VmFlags: rd mr mw me
+55d0a1400000-55d0a3000000 r-xp 00400000 103:02 1234 /usr/bin/micfloat-native
+Rss:               20000 kB
+Anonymous:             0 kB
+55d0a3000000-55d0a3200000 r--p 02000000 103:02 1234 /usr/bin/micfloat-native
+Rss:                1500 kB
+Anonymous:          1500 kB
+55d0a3200000-55d0a3210000 rw-p 02200000 103:02 1234 /usr/bin/micfloat-native
+Anonymous:             0 kB
+55d0a4000000-55d0a4100000 rw-p 00000000 00:00 0 [heap]
+Anonymous:           300 kB
+7f0000000000-7f0000100000 r-xp 00000000 103:02 77 /usr/lib/libc.so.6
+Anonymous:             0 kB
+7f0000200000-7f0000300000 r--s 00000000 103:02 78 /usr/share/shared.cache
+Anonymous:             0 kB
+7ffd00000000-7ffd00002000 r-xp 00000000 00:00 0 [vdso]
+Anonymous:             0 kB
+7ffd00004000-7ffd00006000 r--p 00000000 00:00 0
+Anonymous:             0 kB
+";
+        let parts = [
+            (0x55d0a1000000, 0x55d0a1400000),
+            (0x55d0a1400000, 0x55d0a3000000),
+            (0x7f0000000000, 0x7f0000100000),
+        ];
+        assert_eq!(unchanged_file_parts(smaps), parts);
+        assert!(unchanged_file_parts("").is_empty());
+        assert!(unchanged_file_parts("nonsense\nAnonymous: 0 kB\n").is_empty());
+    }
+
+    #[test]
+    fn forgetting_what_was_read_keeps_the_program_running() {
+        const KEPT: &str = "still here";
+        forget_what_was_read();
+        // The text and this code were just forgotten, and come back.
+        assert_eq!(KEPT.len(), 10);
+        assert!(free_space(&std::env::temp_dir()).is_some());
+    }
 
     #[test]
     fn free_space_is_known_where_there_is_a_disk() {
