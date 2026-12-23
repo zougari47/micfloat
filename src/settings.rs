@@ -85,6 +85,9 @@ pub struct Pill {
     pub size: PillSize,
     pub position: PillPosition,
     pub animation: PillAnimation,
+    /// The pill grows in, blends from one state to the next and shrinks
+    /// away. If false it changes at once, as it did before it could move.
+    pub smooth_animations: bool,
 }
 
 impl Default for Pill {
@@ -98,6 +101,7 @@ impl Default for Pill {
             size: PillSize::default(),
             position: PillPosition::default(),
             animation: PillAnimation::default(),
+            smooth_animations: true,
         }
     }
 }
@@ -324,6 +328,8 @@ impl Settings {
                 size: key(&pill, "size").unwrap_or_default(),
                 position: key(&pill, "position").unwrap_or_default(),
                 animation: key(&pill, "animation").unwrap_or_default(),
+                smooth_animations: key(&pill, "smooth_animations")
+                    .unwrap_or(default.pill.smooth_animations),
             },
             words: words.into_iter().filter_map(usable("words")).collect(),
         }
@@ -513,6 +519,7 @@ mod tests {
                 size: PillSize::Small,
                 position: PillPosition::TopRight,
                 animation: PillAnimation::Wave,
+                smooth_animations: false,
             },
             ..Settings::default()
         };
@@ -520,7 +527,8 @@ mod tests {
         let text = fs::read_to_string(&path).unwrap();
         let pill = "\n[pill]\ncolor = \"custom\"\ncustom_background = \"#1f2a44\"\n\
                     custom_bars = \"#ffd166\"\ntransparency = 35\nsize = \"small\"\n\
-                    position = \"top_right\"\nanimation = \"wave\"\n";
+                    position = \"top_right\"\nanimation = \"wave\"\n\
+                    smooth_animations = false\n";
         assert!(text.ends_with(pill), "{text}");
         assert_eq!(Settings::load_from(&path), settings);
 
@@ -528,7 +536,8 @@ mod tests {
         let text = fs::read_to_string(&path).unwrap();
         let pill = "\n[pill]\ncolor = \"auto\"\ncustom_background = \"#f4b860\"\n\
                     custom_bars = \"#2b2722\"\ntransparency = 0\nsize = \"medium\"\n\
-                    position = \"bottom\"\nanimation = \"bars\"\n";
+                    position = \"bottom\"\nanimation = \"bars\"\n\
+                    smooth_animations = true\n";
         assert!(text.ends_with(pill), "{text}");
         fs::remove_dir_all(&dir).unwrap();
     }
@@ -564,6 +573,8 @@ mod tests {
         assert_eq!(default.transparency.opacity(), 1.0);
         assert_eq!(default.animation, PillAnimation::Bars);
         assert_eq!(default.position, PillPosition::Bottom);
+        // A file from before the pill could move gets the motion.
+        assert!(default.smooth_animations);
         assert_eq!(names(&dir), ["settings.toml"]);
         fs::remove_dir_all(&dir).unwrap();
     }
@@ -610,7 +621,8 @@ mod tests {
         let dir = dir("pill-wrong");
         let good = "color = \"custom\"\ncustom_background = \"#102030\"\n\
                     custom_bars = \"#A0B0C0\"\ntransparency = 40\nsize = \"large\"\n\
-                    position = \"top_left\"\nanimation = \"dots\"";
+                    position = \"top_left\"\nanimation = \"dots\"\n\
+                    smooth_animations = false";
         let all_good = Pill {
             color: PillColor::Custom,
             custom_background: Rgb(0x10, 0x20, 0x30),
@@ -619,12 +631,13 @@ mod tests {
             size: PillSize::Large,
             position: PillPosition::TopLeft,
             animation: PillAnimation::Dots,
+            smooth_animations: false,
         };
         assert_eq!(pill_of(&dir, good), all_good);
 
         let default = Pill::default();
         // Each line is made wrong in turn, and only its key falls back.
-        let wrong: [(&str, &str, Pill); 7] = [
+        let wrong: [(&str, &str, Pill); 8] = [
             (
                 "color = \"custom\"",
                 "color = \"neon\"",
@@ -681,6 +694,14 @@ mod tests {
                     ..all_good
                 },
             ),
+            (
+                "smooth_animations = false",
+                "smooth_animations = \"no\"",
+                Pill {
+                    smooth_animations: default.smooth_animations,
+                    ..all_good
+                },
+            ),
         ];
         for (line, wrong_line, expected) in wrong {
             assert!(good.contains(line));
@@ -722,6 +743,21 @@ mod tests {
         assert_eq!(Rgb(0xf4, 0xb8, 0x60).hex(), "#f4b860");
         assert_eq!(Rgb(0, 10, 255).hex(), "#000aff");
         assert_eq!(Rgb::parse(&Rgb(1, 2, 3).hex()), Some(Rgb(1, 2, 3)));
+    }
+
+    #[test]
+    fn only_true_and_false_switch_the_motion_of_the_pill() {
+        let dir = dir("pill-smooth");
+        assert!(!pill_of(&dir, "smooth_animations = false").smooth_animations);
+        assert!(pill_of(&dir, "smooth_animations = true").smooth_animations);
+        // Anything else is the default, and costs no other key.
+        for wrong in ["\"false\"", "0", "\"off\"", "[false]"] {
+            let pill = pill_of(&dir, &format!("smooth_animations = {wrong}\nsize = \"large\""));
+            assert!(pill.smooth_animations, "{wrong}");
+            assert_eq!(pill.size, PillSize::Large);
+        }
+        assert_eq!(names(&dir), ["settings.toml"]);
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
@@ -776,6 +812,7 @@ mod tests {
                 size: PillSize::Large,
                 position: PillPosition::BottomLeft,
                 animation: PillAnimation::Dots,
+                smooth_animations: false,
             },
             words: vec![pair("mic float", "MicFloat"), pair("say \"hi\"", "")],
         };
