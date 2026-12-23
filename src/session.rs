@@ -9,9 +9,9 @@ use iced::futures::channel::mpsc::UnboundedSender;
 use crate::audio::{MAX_LENGTH, MicEvent, Recorder};
 use crate::engine::{self, Engine};
 use crate::linux::delivery::{Delivery, Outcome};
-use crate::linux::pill::Update;
 use crate::listen::Listener;
 use crate::meter::Level;
+use crate::pill_motion::Update;
 use crate::settings::Settings;
 use crate::timing;
 use crate::words;
@@ -53,7 +53,9 @@ pub fn run(
     };
     let result = dictate(engine, settings, level, sender, events, &show);
     match &result {
-        Ok(None) => {}
+        // The pill shows that it worked while it closes. One that does not
+        // move smoothly has no sign for that, and is gone at once.
+        Ok(None) => show(Update::Done),
         Ok(Some(notice)) => {
             show(Update::Notice(notice));
             std::thread::sleep(NOTICE_SHOWN);

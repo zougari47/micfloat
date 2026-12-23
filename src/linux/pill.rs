@@ -1,43 +1,41 @@
 //! The pill: a small layer-shell surface that never takes keyboard focus.
+//! How it moves is worked out in `pill_motion` and drawn by `pill_look`: this
+//! only makes the surface, tells them the time, and takes the clicks.
 
+use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use iced::futures::channel::mpsc::UnboundedReceiver;
 use iced::widget::canvas::{self, Canvas, Frame};
-use iced::{Color, Element, Event, Length, Rectangle, Renderer, Task, Theme, mouse, window};
-use iced_layershell::actions::LayerShellCustomActionWithId;
+use iced::{
+    Color, Element, Event, Length, Rectangle, Renderer, Task, Theme, Vector, mouse, window,
+};
+use iced_layershell::actions::{
+    ActionCallback, LayerShellCustomAction, LayerShellCustomActionWithId,
+};
 use iced_layershell::reexport::{Anchor, KeyboardInteractivity, Layer};
 use iced_layershell::settings::{LayerShellSettings, Settings};
 
 use super::color_scheme;
-use crate::meter::{Bars, Level, Motion};
-use crate::pill_look::{self, Content, Look, Pointer};
+use crate::meter::Level;
+use crate::pill_look::{self, Look, Pointer};
+use crate::pill_motion::{Motion, Update, Voice};
 use crate::settings::{self, PillColor, PillPosition, Side};
 use crate::timing;
 
-const FRAME: Duration = Duration::from_millis(33);
-
-/// What the pill is told to show.
-#[derive(Debug, Clone)]
-pub enum Update {
-    Listening,
-    Transcribing,
-    /// A few words that are not an error.
-    Notice(&'static str),
-    Failed(&'static str),
-    Close,
-}
-
 /// Shows the pill, looking as the user chose, until it is told to close or
 /// the user cancels. Returns true if the user cancelled. `on_finish` is
-/// called when the user clicks the bars. Must run on the main thread.
+/// called when the user clicks the bars, and `on_cancel` at the click that
+/// cancels, which can be a moment before the pill is gone. Must run on the
+/// main thread.
 pub fn run(
     updates: UnboundedReceiver<Update>,
     level: Arc<Level>,
     chosen: settings::Pill,
     on_finish: impl Fn() + 'static,
+    on_cancel: impl Fn() + 'static,
 ) -> Result<bool, iced_layershell::Error> {
     iced_layershell::disable_clipboard();
 
@@ -45,20 +43,26 @@ pub fn run(
     let dark = chosen.color == PillColor::Auto && color_scheme::is_dark();
     let look = Look::new(chosen, dark);
     let size = look.size();
-    let (anchor, margin) = place(chosen.position);
+    // A pill that moves smoothly gets a surface with room around it.
+    let smooth = chosen.smooth_animations;
+    let room = if smooth { look.room() } else { 0.0 };
+    let (anchor, margin) = place(chosen.position, room as i32);
     let cancelled = Arc::new(Mutex::new(false));
     let updates = Mutex::new(Some(updates));
     let on_finish: Rc<dyn Fn()> = Rc::new(on_finish);
+    let on_cancel: Rc<dyn Fn()> = Rc::new(on_cancel);
     let boot = {
         let cancelled = cancelled.clone();
         move || {
             let updates = updates.lock().unwrap().take();
             let pill = Pill {
-                view: View::Starting,
+                motion: RefCell::new(Motion::new(smooth)),
                 level: level.clone(),
                 look,
+                room,
                 cancelled: cancelled.clone(),
                 on_finish: on_finish.clone(),
+                on_cancel: on_cancel.clone(),
             };
             let task = updates.map_or_else(Task::none, |updates| {
                 Task::stream(updates).map(Message::Update)
@@ -78,7 +82,10 @@ pub fn run(
                 layer: Layer::Overlay,
                 // Reserve no space, but stay above panels that do.
                 exclusive_zone: 0,
-                size: Some((size.width as u32, size.height as u32)),
+                size: Some((
+                    (size.width + 2.0 * room) as u32,
+                    (size.height + 2.0 * room) as u32,
+                )),
                 margin,
                 keyboard_interactivity: KeyboardInteractivity::None,
                 ..Default::default()
@@ -92,11 +99,13 @@ pub fn run(
     Ok(cancelled)
 }
 
-/// The edges of the screen that hold the pill, and how far it stays from the
-/// top, the right, the bottom and the left one. Held by one edge only, the
-/// pill is in the middle of it.
-fn place(position: PillPosition) -> (Anchor, (i32, i32, i32, i32)) {
-    let gap = pill_look::MARGIN;
+/// The edges of the screen that hold the pill, and how far its surface
+/// stays from the top, the right, the bottom and the left one. Held by one
+/// edge only, the pill is in the middle of it. `room` is what the surface
+/// has around the pill: it is taken from the gap, so the pill is in the
+/// same place with it and without.
+fn place(position: PillPosition, room: i32) -> (Anchor, (i32, i32, i32, i32)) {
+    let gap = pill_look::MARGIN - room;
     let (edge, top, bottom) = if position.is_top() {
         (Anchor::Top, gap, 0)
     } else {
@@ -114,31 +123,43 @@ enum Message {
     Update(Update),
     Finish,
     Cancel,
+    /// The pill has shrunk away.
+    Gone,
+    /// Only this part of the surface takes clicks: its left, its top, its
+    /// width and its height.
+    TakeClicks(i32, i32, i32, i32),
 }
 
-/// The pill never moves or resizes, so no message is a layer-shell action.
+/// The pill never moves or resizes. Its only layer-shell action tells which
+/// part of the surface is the pill: a click on the room around it goes to
+/// the window below.
 impl TryInto<LayerShellCustomActionWithId> for Message {
     type Error = Self;
 
     fn try_into(self) -> Result<LayerShellCustomActionWithId, Self> {
-        Err(self)
+        let Self::TakeClicks(x, y, width, height) = self else {
+            return Err(self);
+        };
+        let pill = ActionCallback::new(move |region| region.add(x, y, width, height));
+        Ok(LayerShellCustomActionWithId::new(
+            None,
+            LayerShellCustomAction::SetInputRegion(pill),
+        ))
     }
 }
 
-enum View {
-    Starting,
-    Listening,
-    Transcribing,
-    Notice(&'static str),
-    Failed(&'static str),
-}
-
 struct Pill {
-    view: View,
+    /// Changed by what the pill is told, and by the time that the frames
+    /// tell, which only the drawing gets to know.
+    motion: RefCell<Motion>,
     level: Arc<Level>,
     look: Look,
+    /// What the surface has around the pill on every side: nothing for a
+    /// pill that does not move smoothly.
+    room: f32,
     cancelled: Arc<Mutex<bool>>,
     on_finish: Rc<dyn Fn()>,
+    on_cancel: Rc<dyn Fn()>,
 }
 
 /// The two parts of the pill that can be clicked.
@@ -150,17 +171,21 @@ enum Target {
 
 impl Pill {
     fn update(&mut self, message: Message) -> Task<Message> {
+        let motion = self.motion.get_mut();
         match message {
-            Message::Update(Update::Listening) => self.view = View::Listening,
-            Message::Update(Update::Transcribing) => self.view = View::Transcribing,
-            Message::Update(Update::Notice(notice)) => self.view = View::Notice(notice),
-            Message::Update(Update::Failed(reason)) => self.view = View::Failed(reason),
-            Message::Update(Update::Close) => return iced::exit(),
+            Message::Update(update) => motion.update(update),
             Message::Finish => (self.on_finish)(),
             Message::Cancel => {
                 *self.cancelled.lock().unwrap() = true;
-                return iced::exit();
+                (self.on_cancel)();
+                motion.leave();
             }
+            Message::Gone | Message::TakeClicks(..) => {}
+        }
+        // At once for a pill that does not move, and else when it has
+        // shrunk away.
+        if motion.is_gone() {
+            return iced::exit();
         }
         Task::none()
     }
@@ -172,62 +197,81 @@ impl Pill {
             .into()
     }
 
+    /// Where the pill is on its surface.
+    fn pill(&self, bounds: Rectangle) -> Rectangle {
+        bounds.shrink(self.room)
+    }
+
     fn target(&self, bounds: Rectangle, cursor: mouse::Cursor) -> Option<Target> {
-        let position = cursor.position_in(bounds)?;
-        if self.look.is_on_cancel(position.x, bounds.size()) {
+        let pill = self.pill(bounds);
+        let position = cursor.position_in(pill)?;
+        let motion = self.motion.borrow();
+        if !motion.stays() {
+            // A pill that shrinks away is done with clicks.
+            None
+        } else if self.look.is_on_cancel(position.x, pill.size()) {
             Some(Target::Cancel)
         } else {
             // The bars do nothing once the recording is over.
-            matches!(self.view, View::Starting | View::Listening).then_some(Target::Finish)
+            motion.takes_finish().then_some(Target::Finish)
         }
     }
 }
 
 #[derive(Default)]
-struct Animation {
-    bars: Bars,
-    last_frame: Option<Instant>,
-    frames: u32,
+struct Frames {
+    last: Option<Instant>,
+    count: u32,
 }
 
 impl canvas::Program<Message> for Pill {
-    type State = Animation;
+    type State = Frames;
 
     fn update(
         &self,
-        animation: &mut Animation,
+        frames: &mut Frames,
         event: &Event,
         bounds: Rectangle,
         cursor: mouse::Cursor,
     ) -> Option<canvas::Action<Message>> {
         match event {
             Event::Window(window::Event::RedrawRequested(now)) => {
-                let elapsed = animation
-                    .last_frame
+                let elapsed = frames
+                    .last
                     .map_or(Duration::ZERO, |last| now.duration_since(last));
-                animation.last_frame = Some(*now);
-                let motion = match self.view {
-                    View::Listening => Motion::Voice,
-                    View::Transcribing => Motion::Pulse,
-                    View::Starting | View::Notice(_) | View::Failed(_) => Motion::Rest,
-                };
-                animation.bars.advance(elapsed, motion, &self.level);
+                frames.last = Some(*now);
+                let mut motion = self.motion.borrow_mut();
+                motion.advance(elapsed, Voice::Mic(&self.level));
 
-                animation.frames = animation.frames.saturating_add(1);
-                match animation.frames {
+                frames.count = frames.count.saturating_add(1);
+                match frames.count {
                     1 => {
                         timing::mark("first frame drawing");
                         // The next redraw waits for the compositor's frame
                         // callback, which tells that this one was presented.
-                        return Some(canvas::Action::request_redraw());
+                        if self.room == 0.0 {
+                            return Some(canvas::Action::request_redraw());
+                        }
+                        // A message is followed by a redraw in the same
+                        // way, and this one can only be taken now that
+                        // the surface is there.
+                        let pill = self.pill(Rectangle::with_size(bounds.size()));
+                        let clicks = Message::TakeClicks(
+                            pill.x as i32,
+                            pill.y as i32,
+                            pill.width as i32,
+                            pill.height as i32,
+                        );
+                        return Some(canvas::Action::publish(clicks));
                     }
                     2 => timing::mark("first frame presented"),
                     _ => {}
                 }
-                match self.view {
-                    View::Notice(_) | View::Failed(_) => None,
-                    _ => Some(canvas::Action::request_redraw_at(*now + FRAME)),
+                if motion.is_gone() {
+                    return Some(canvas::Action::publish(Message::Gone));
                 }
+                let pause = motion.pause()?;
+                Some(canvas::Action::request_redraw_at(*now + pause))
             }
             Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => {
                 let message = match self.target(bounds, cursor)? {
@@ -246,38 +290,32 @@ impl canvas::Program<Message> for Pill {
 
     fn draw(
         &self,
-        animation: &Animation,
+        _frames: &Frames,
         renderer: &Renderer,
         _theme: &Theme,
         bounds: Rectangle,
         cursor: mouse::Cursor,
     ) -> Vec<canvas::Geometry> {
         let mut frame = Frame::new(renderer, bounds.size());
-        let content = match self.view {
-            View::Notice(notice) => Content::Notice(notice),
-            View::Failed(reason) => Content::Failed(reason),
-            View::Starting => Content::Bars {
-                bars: &animation.bars,
-                live: false,
-            },
-            View::Listening | View::Transcribing => Content::Bars {
-                bars: &animation.bars,
-                live: true,
-            },
-        };
+        let pill = self.pill(bounds);
         let pointer = match self.target(bounds, cursor) {
             Some(Target::Finish) => Pointer::OnBars,
             Some(Target::Cancel) => Pointer::OnCancel,
-            None if cursor.is_over(bounds) => Pointer::Over,
+            None if cursor.is_over(pill) => Pointer::Over,
             None => Pointer::Away,
         };
-        self.look.draw(&mut frame, bounds.size(), content, pointer);
+        if self.room != 0.0 {
+            frame.translate(Vector::new(self.room, self.room));
+        }
+        let motion = self.motion.borrow();
+        self.look
+            .draw_motion(&mut frame, pill.size(), &motion, pointer);
         vec![frame.into_geometry()]
     }
 
     fn mouse_interaction(
         &self,
-        _animation: &Animation,
+        _frames: &Frames,
         bounds: Rectangle,
         cursor: mouse::Cursor,
     ) -> mouse::Interaction {
@@ -298,10 +336,10 @@ mod tests {
         let gap = pill_look::MARGIN;
         // What the version with two places did.
         assert_eq!(
-            place(PillPosition::Bottom),
+            place(PillPosition::Bottom, 0),
             (Anchor::Bottom, (0, 0, gap, 0))
         );
-        assert_eq!(place(PillPosition::Top), (Anchor::Top, (gap, 0, 0, 0)));
+        assert_eq!(place(PillPosition::Top, 0), (Anchor::Top, (gap, 0, 0, 0)));
 
         let corners = [
             (
@@ -326,7 +364,37 @@ mod tests {
             ),
         ];
         for (position, anchor, margin) in corners {
-            assert_eq!(place(position), (anchor, margin), "{position:?}");
+            assert_eq!(place(position, 0), (anchor, margin), "{position:?}");
+        }
+    }
+
+    #[test]
+    fn the_room_around_a_pill_that_moves_is_taken_from_the_gap() {
+        let gap = pill_look::MARGIN;
+        let places = [
+            PillPosition::BottomLeft,
+            PillPosition::Bottom,
+            PillPosition::BottomRight,
+            PillPosition::TopLeft,
+            PillPosition::Top,
+            PillPosition::TopRight,
+        ];
+        for position in places {
+            let (edges, plain) = place(position, 0);
+            for room in [6, 8, 10] {
+                let (with_room, margin) = place(position, room);
+                assert_eq!(with_room, edges, "{position:?}");
+                // The surface is `room` nearer to each edge that holds it,
+                // and the pill starts `room` inside the surface.
+                let nearer = |with: i32, without: i32| match without {
+                    0 => with == 0,
+                    _ => with + room == without && without == gap,
+                };
+                assert!(nearer(margin.0, plain.0), "{position:?}");
+                assert!(nearer(margin.1, plain.1), "{position:?}");
+                assert!(nearer(margin.2, plain.2), "{position:?}");
+                assert!(nearer(margin.3, plain.3), "{position:?}");
+            }
         }
     }
 }

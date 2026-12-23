@@ -29,11 +29,11 @@ use iced::futures::channel::mpsc::{UnboundedReceiver, UnboundedSender};
 use linux::delivery::Delivery;
 use linux::instance::{self, Claim};
 use linux::key_file::KeyFile;
-use linux::pill::Update;
 use linux::{clipboard, clipboard_server, keyboard, pill};
 use listen::Listener;
 use meter::Level;
 use models::Kind;
+use pill_motion::Update;
 use session::Event;
 use settings::{Settings, Transcription};
 use transcribe::Transcriber;
@@ -112,8 +112,8 @@ fn dictate() -> Result<i32, String> {
     let on_finish = move || {
         let _ = finish.send(Event::Finish);
     };
-    let cancelled =
-        pill::run(pill_updates, level, look, on_finish).map_err(|error| error.to_string())?;
+    let cancelled = pill::run(pill_updates, level, look, on_finish, || {})
+        .map_err(|error| error.to_string())?;
     if cancelled {
         keyboard::settle();
         return Ok(0);
@@ -256,6 +256,6 @@ fn ask_for(
         eprintln!("micfloat: could not open the Settings: {error}");
     }
     std::thread::spawn(move || session::send_to_settings(updates, missing.notice));
-    pill::run(pill_updates, level, look, || {}).map_err(|error| error.to_string())?;
+    pill::run(pill_updates, level, look, || {}, || {}).map_err(|error| error.to_string())?;
     Err(missing.error.into())
 }
