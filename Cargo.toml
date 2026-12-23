@@ -31,6 +31,13 @@ wayland-protocols-plasma = { version = "0.3", features = ["client"] }
 # Loads one font for the pill instead of every font of the computer, see
 # vendor/fontdb/MICFLOAT.md.
 fontdb = "0.23"
+# For desktops without layer-shell: the X11 protocol in Rust, with no X11
+# library of the system. iced uses the same crate for its clipboard.
+x11rb = { version = "0.13", features = ["randr", "shape", "xfixes", "xtest"] }
+# The two parts of iced that draw the pill into a picture without a window
+# of iced, for the X11 pill. iced is built on them, so they cost no build.
+iced_core = "0.14"
+iced_graphics = { version = "0.14", features = ["geometry"] }
 # Not used directly. iced_layershell 0.19 does not compile with later betas,
 # which cargo would otherwise pick.
 winit-common = { version = "=0.31.0-beta.2", default-features = false }

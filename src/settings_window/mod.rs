@@ -103,6 +103,7 @@ pub enum ShortcutAction {
 /// there is a name. If the window is open already, tells that one to show
 /// itself, and that page, instead. Must run on the main thread.
 pub fn run(page: Option<&str>) -> Result<i32, String> {
+    crate::linux::desktop::can_open_windows()?;
     let first_page = match page {
         Some(name) => pages::find(name).ok_or(format!("the Settings have no page {name}"))?,
         None => 0,

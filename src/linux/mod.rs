@@ -1,10 +1,13 @@
-//! Everything that only works on Linux with Wayland.
+//! Everything that only works on Linux. `desktop` finds out which kind of
+//! desktop this is. What is in `x11` is for desktops without layer-shell;
+//! the rest is shared, or is the Wayland way of doing the same.
 
 pub mod autostart;
 pub mod clipboard;
 pub mod clipboard_server;
 pub mod color_scheme;
 pub mod delivery;
+pub mod desktop;
 pub mod fonts;
 pub mod instance;
 pub mod key_file;
@@ -12,6 +15,7 @@ pub mod keyboard;
 pub mod pill;
 pub mod portal;
 pub mod shortcuts;
+pub mod x11;
 
 use std::ffi::{CString, OsStr};
 use std::fs::File;

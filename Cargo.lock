@@ -1864,6 +1864,8 @@ dependencies = [
  "dbus",
  "fontdb",
  "iced",
+ "iced_core",
+ "iced_graphics",
  "iced_layershell",
  "libc",
  "serde",
@@ -1877,6 +1879,7 @@ dependencies = [
  "wayland-protocols-plasma",
  "winit-common",
  "winit-core",
+ "x11rb",
 ]
 
 [[package]]

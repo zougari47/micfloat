@@ -1,6 +1,10 @@
-//! The pill: a small layer-shell surface that never takes keyboard focus.
-//! How it moves is worked out in `pill_motion` and drawn by `pill_look`: this
-//! only makes the surface, tells them the time, and takes the clicks.
+//! The pill: a small surface that never takes keyboard focus. How it moves
+//! is worked out in `pill_motion` and drawn by `pill_look`: this only makes
+//! the surface, tells them the time, and takes the clicks.
+//!
+//! Here the surface is a layer-shell one. On a desktop without layer-shell
+//! it is an X11 window, made in `x11::pill`, which shares with this file
+//! what a click means.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -10,7 +14,8 @@ use std::time::{Duration, Instant};
 use iced::futures::channel::mpsc::UnboundedReceiver;
 use iced::widget::canvas::{self, Canvas, Frame};
 use iced::{
-    Color, Element, Event, Length, Rectangle, Renderer, Task, Theme, Vector, mouse, window,
+    Color, Element, Event, Length, Point, Rectangle, Renderer, Size, Task, Theme, Vector, mouse,
+    window,
 };
 use iced_layershell::actions::{
     ActionCallback, LayerShellCustomAction, LayerShellCustomActionWithId,
@@ -18,7 +23,7 @@ use iced_layershell::actions::{
 use iced_layershell::reexport::{Anchor, KeyboardInteractivity, Layer};
 use iced_layershell::settings::{LayerShellSettings, Settings};
 
-use super::color_scheme;
+use super::{color_scheme, desktop, x11};
 use crate::meter::Level;
 use crate::pill_look::{self, Look, Pointer};
 use crate::pill_motion::{Motion, Update, Voice};
@@ -36,9 +41,52 @@ pub fn run(
     chosen: settings::Pill,
     on_finish: impl Fn() + 'static,
     on_cancel: impl Fn() + 'static,
+) -> Result<bool, String> {
+    super::fonts::only_the_pills();
+    if desktop::current()?.shows_through_x11() {
+        return x11::pill::run(updates, level, chosen, on_finish, on_cancel);
+    }
+    on_layer_shell(updates, level, chosen, on_finish, on_cancel).map_err(|error| error.to_string())
+}
+
+/// What a click does at a place of the pill, counted from its top left
+/// corner. Nothing outside the pill, and nothing in a pill that is on its
+/// way out.
+pub(super) fn target_at(look: &Look, motion: &Motion, pill: Size, at: Point) -> Option<Target> {
+    if !Rectangle::with_size(pill).contains(at) || !motion.stays() {
+        // A pill that shrinks away is done with clicks.
+        None
+    } else if look.is_on_cancel(at.x, pill) {
+        Some(Target::Cancel)
+    } else {
+        // The bars do nothing once the recording is over.
+        motion.takes_finish().then_some(Target::Finish)
+    }
+}
+
+/// How the pill is drawn for a pointer at that place. Nothing as the place
+/// means that the pointer is somewhere else.
+pub(super) fn pointer_at(look: &Look, motion: &Motion, pill: Size, at: Option<Point>) -> Pointer {
+    let Some(at) = at else {
+        return Pointer::Away;
+    };
+    match target_at(look, motion, pill, at) {
+        Some(Target::Finish) => Pointer::OnBars,
+        Some(Target::Cancel) => Pointer::OnCancel,
+        None if Rectangle::with_size(pill).contains(at) => Pointer::Over,
+        None => Pointer::Away,
+    }
+}
+
+/// The pill as a layer-shell surface.
+fn on_layer_shell(
+    updates: UnboundedReceiver<Update>,
+    level: Arc<Level>,
+    chosen: settings::Pill,
+    on_finish: impl Fn() + 'static,
+    on_cancel: impl Fn() + 'static,
 ) -> Result<bool, iced_layershell::Error> {
     iced_layershell::disable_clipboard();
-    super::fonts::only_the_pills();
 
     // Only Auto has to know what the desktop looks like.
     let dark = chosen.color == PillColor::Auto && color_scheme::is_dark();
@@ -164,8 +212,8 @@ struct Pill {
 }
 
 /// The two parts of the pill that can be clicked.
-#[derive(Clone, Copy, PartialEq)]
-enum Target {
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) enum Target {
     Finish,
     Cancel,
 }
@@ -206,16 +254,7 @@ impl Pill {
     fn target(&self, bounds: Rectangle, cursor: mouse::Cursor) -> Option<Target> {
         let pill = self.pill(bounds);
         let position = cursor.position_in(pill)?;
-        let motion = self.motion.borrow();
-        if !motion.stays() {
-            // A pill that shrinks away is done with clicks.
-            None
-        } else if self.look.is_on_cancel(position.x, pill.size()) {
-            Some(Target::Cancel)
-        } else {
-            // The bars do nothing once the recording is over.
-            motion.takes_finish().then_some(Target::Finish)
-        }
+        target_at(&self.look, &self.motion.borrow(), pill.size(), position)
     }
 }
 
@@ -299,16 +338,11 @@ impl canvas::Program<Message> for Pill {
     ) -> Vec<canvas::Geometry> {
         let mut frame = Frame::new(renderer, bounds.size());
         let pill = self.pill(bounds);
-        let pointer = match self.target(bounds, cursor) {
-            Some(Target::Finish) => Pointer::OnBars,
-            Some(Target::Cancel) => Pointer::OnCancel,
-            None if cursor.is_over(pill) => Pointer::Over,
-            None => Pointer::Away,
-        };
+        let motion = self.motion.borrow();
+        let pointer = pointer_at(&self.look, &motion, pill.size(), cursor.position_in(pill));
         if self.room != 0.0 {
             frame.translate(Vector::new(self.room, self.room));
         }
-        let motion = self.motion.borrow();
         self.look
             .draw_motion(&mut frame, pill.size(), &motion, pointer);
         vec![frame.into_geometry()]
