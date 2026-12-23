@@ -22,9 +22,6 @@ CHECKSUMS="SHA256SUMS"
 # The oldest C library that a released program runs on. The release is built
 # on Ubuntu 22.04, which has this one.
 MIN_GLIBC="2.35"
-# What the app was called before version 1.0.0.
-OLD_PROGRAM="micfloat-native"
-OLD_APP_ID="com.alpha.micfloat.native"
 
 say() { printf '%s\n' "$*"; }
 warn() { printf 'Warning: %s\n' "$*" >&2; }
@@ -45,7 +42,6 @@ Usage: sh install.sh [options] [version]
                   latest one (only when the script downloads the program)
   --prefix DIR    put the program in DIR/bin (default: ~/.local)
   --force         install even if this desktop is not supported yet
-  --remove-old    remove an older install named $OLD_PROGRAM without asking
   -h, --help      show this text
 
 The same as variables: MICFLOAT_VERSION, MICFLOAT_PREFIX, MICFLOAT_FORCE=1.
@@ -218,10 +214,8 @@ set_paths() {
     BIN_DIR="$PREFIX/bin"
     BIN="$BIN_DIR/$PROGRAM"
     DATA_HOME=$(xdg_dir "${XDG_DATA_HOME:-}" "$HOME/.local/share")
-    CONFIG_HOME=$(xdg_dir "${XDG_CONFIG_HOME:-}" "$HOME/.config")
     APPS_DIR="$DATA_HOME/applications"
     DESKTOP_FILE="$APPS_DIR/$APP_ID.desktop"
-    AUTOSTART_DIR="$CONFIG_HOME/autostart"
 }
 
 # ---------------------------------------------------------------------------
@@ -463,81 +457,6 @@ refresh_menu() {
     fi
 }
 
-# ---------------------------------------------------------------------------
-# An older install, from before the app was renamed
-# ---------------------------------------------------------------------------
-# Asks on the terminal, also when the script itself comes from a pipe. No
-# terminal means no.
-confirm() {
-    if ! (: </dev/tty) 2>/dev/null; then
-        return 1
-    fi
-    printf '%s [y/N] ' "$1" >/dev/tty
-    answer=""
-    read -r answer </dev/tty || true
-    case $answer in
-        [yY] | [yY][eE][sS]) return 0 ;;
-        *) return 1 ;;
-    esac
-}
-
-# How to run this installer again with one more option.
-again_with() {
-    if [ -n "$(script_dir)" ]; then
-        say "sh $0 $1"
-    else
-        say "curl -fsSL https://raw.githubusercontent.com/$REPO/main/install.sh | sh -s -- $1"
-    fi
-}
-
-old_install() {
-    # Only in the user's own folders: that is where it was put by hand.
-    old_bin=""
-    for dir in "$BIN_DIR" "$HOME/.local/bin"; do
-        if [ -z "$old_bin" ] && [ -f "$dir/$OLD_PROGRAM" ]; then
-            old_bin="$dir/$OLD_PROGRAM"
-        fi
-    done
-    old_desktop="$APPS_DIR/$OLD_APP_ID.desktop"
-    old_autostart="$AUTOSTART_DIR/$OLD_APP_ID.helper.desktop"
-    [ -f "$old_desktop" ] || old_desktop=""
-    [ -f "$old_autostart" ] || old_autostart=""
-    old_helper=0
-    if [ -n "$old_bin" ] && helper_runs "$old_bin"; then
-        old_helper=1
-    fi
-    if [ -z "$old_bin$old_desktop$old_autostart" ]; then
-        return 0
-    fi
-
-    say ""
-    say "Found an older install of MicFloat, from when it was called $OLD_PROGRAM:"
-    [ -z "$old_bin" ] || say "  $old_bin"
-    [ -z "$old_desktop" ] || say "  $old_desktop"
-    [ -z "$old_autostart" ] || say "  $old_autostart"
-    [ "$old_helper" = 0 ] || say "  and its shortcut helper is running"
-    say "It is not needed any more, and the old and the new one would wait for the same key."
-
-    if [ "$REMOVE_OLD" != 1 ] && ! confirm "Remove the old install now? Your settings and models stay."; then
-        say "Left the old install in place. To remove it, run:"
-        say "  $(again_with --remove-old)"
-        return 0
-    fi
-    if [ "$old_helper" = 1 ]; then
-        "$old_bin" helper stop >/dev/null 2>&1 || true
-        say "Stopped the old shortcut helper."
-    fi
-    for old in "$old_bin" "$old_desktop" "$old_autostart"; do
-        if [ -n "$old" ]; then
-            rm -f "$old"
-            say "Removed: $old"
-        fi
-    done
-    say "Your settings and models were not touched: the new MicFloat uses them."
-    say "Open MicFloat once so that the shortcut key works again. The desktop sees the"
-    say "renamed app as a new one, so it may ask again about the key and about pasting."
-}
-
 check_path() {
     case ":${PATH:-}:" in
         *":$BIN_DIR:"*) ;;
@@ -555,11 +474,9 @@ main() {
     VERSION=${MICFLOAT_VERSION:-}
     PREFIX=${MICFLOAT_PREFIX:-}
     FORCE=${MICFLOAT_FORCE:-0}
-    REMOVE_OLD=0
     while [ $# -gt 0 ]; do
         case $1 in
             --force) FORCE=1 ;;
-            --remove-old) REMOVE_OLD=1 ;;
             --prefix)
                 [ $# -ge 2 ] || die "--prefix needs a folder."
                 PREFIX=$2
@@ -591,7 +508,6 @@ main() {
     check_libraries "$SRC_PROGRAM"
     install_program
     install_desktop_file
-    old_install
     refresh_menu
     check_path
 
