@@ -92,7 +92,7 @@ fn editing(context: &Context) -> Option<OwnColor> {
 
 /// The colours. With Custom: its two colours, and the field of the picker
 /// if that is open. Then the slider, the sizes, the positions, the
-/// animations and the way back.
+/// animations, the switch for the smooth motion and the way back.
 fn controls(context: &Context) -> Vec<Message> {
     let mut actions: Vec<Action> = COLORS
         .iter()
@@ -109,6 +109,7 @@ fn controls(context: &Context) -> Vec<Message> {
     actions.extend(SIZES.iter().map(|(size, _)| Action::Size(*size)));
     actions.extend(POSITIONS.iter().map(|(place, _)| Action::Position(*place)));
     actions.extend(ANIMATIONS.iter().map(|(kind, _)| Action::Animation(*kind)));
+    actions.push(Action::Smooth);
     actions.push(Action::Reset);
     actions.into_iter().map(Message::Pill).collect()
 }
@@ -177,6 +178,13 @@ fn view(context: &Context) -> Element<'static, Message> {
         focused: focused(),
         message: Message::Pill(Action::Animation(animation)),
     });
+    let smooth = widgets::switch_line(
+        look,
+        "Smooth animations",
+        pill.smooth_animations,
+        focused(),
+        Message::Pill(Action::Smooth),
+    );
     let reset = widgets::link(
         look,
         "Back to default",
@@ -201,6 +209,7 @@ fn view(context: &Context) -> Element<'static, Message> {
                 choice_row("Size", widgets::segmented(look, sizes.into())),
                 position_row(look, pill.position, places),
                 choice_row("Animation", widgets::segmented(look, animations.into())),
+                smooth,
             ],
         ),
         container(row![note, reset].spacing(16).align_y(iced::Center))

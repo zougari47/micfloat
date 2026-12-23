@@ -131,6 +131,24 @@ pub fn toggle_row(
         .into()
 }
 
+/// A switch on one line, for a setting whose name says it all.
+pub fn switch_line(
+    look: Look,
+    label: &'static str,
+    on: bool,
+    focused: bool,
+    message: Message,
+) -> Part {
+    let switch = Switch { on, focused, look }.into_element();
+    let label = text(label).width(Length::Fill);
+    button(row![label, switch].spacing(16).align_y(iced::Center))
+        .width(Length::Fill)
+        .padding([8, 12])
+        .on_press(message)
+        .style(move |_, status| look.row(status))
+        .into()
+}
+
 /// One of a few things of which exactly one is chosen, with a line about
 /// what choosing it means. `focused` draws the keyboard's ring.
 pub fn radio_row(

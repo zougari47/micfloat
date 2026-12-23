@@ -1,5 +1,5 @@
-//! The pill as it will look, drawn on the Pill page, and the round colour
-//! samples. Both use the pill's own colours and drawing.
+//! The pill as it will look and move, drawn on the Pill page, and the round
+//! colour samples. Both use the pill's own colours and drawing.
 
 use std::f32::consts::PI;
 use std::time::{Duration, Instant};
@@ -13,11 +13,12 @@ use iced::{
 use super::color_picker::Hsv;
 use super::look::{Look, ROW_RADIUS};
 use super::widgets::Kept;
-use crate::meter::{Bars, Level, Motion};
-use crate::pill_look::{self, Content, Palette, Pointer};
+use crate::pill_look::{self, Palette, Pointer};
+use crate::pill_motion::{QUICK, Tour};
 use crate::settings::{Pill, PillColor, PillPosition, Side};
 
-/// Slower than the real pill: it only has to look alive.
+/// Slower than the real pill: it only has to look alive. While the pill
+/// changes from one look to another it gets the frames of the real one.
 const FRAME: Duration = Duration::from_millis(50);
 
 /// How far the pill of the preview is from the edge of its piece of desktop.
@@ -33,11 +34,14 @@ const WORDS: [f32; 7] = [46.0, 28.0, 64.0, 36.0, 52.0, 22.0, 40.0];
 const WORD_GAP: f32 = 9.0;
 
 /// A piece of desktop with the pill on it: in its real size, in the place
-/// that was chosen, moving as if someone talked. A page lies on the desktop,
-/// to show how much of it a transparent pill lets through.
+/// that was chosen, moving as if someone talked. A pill that moves smoothly
+/// goes through all it does, again and again: it comes, listens, makes the
+/// text, shows that it worked and goes. A page lies on the desktop, to show
+/// how much of it a transparent pill lets through.
 pub fn preview<Message: 'static>(look: Look, pill: Pill) -> Element<'static, Message> {
     let preview = Preview {
         pill: pill_look::Look::new(pill, look.dark),
+        smooth: pill.smooth_animations,
         position: pill.position,
         desktop: look.desktop,
         lines: look.desktop_lines,
@@ -50,6 +54,7 @@ pub fn preview<Message: 'static>(look: Look, pill: Pill) -> Element<'static, Mes
 
 struct Preview {
     pill: pill_look::Look,
+    smooth: bool,
     position: PillPosition,
     desktop: Color,
     lines: Color,
@@ -57,7 +62,8 @@ struct Preview {
 
 #[derive(Default)]
 struct Animation {
-    bars: Bars,
+    /// The pill over time. Nothing before the first frame.
+    tour: Option<Tour>,
     last_frame: Option<Instant>,
     /// The window is not the one in use, so nobody is looking.
     paused: bool,
@@ -86,11 +92,18 @@ impl<Message> canvas::Program<Message> for Preview {
                     .last_frame
                     .map_or(Duration::ZERO, |last| now.duration_since(last));
                 animation.last_frame = Some(*now);
-                // The made-up voice needs no mic.
-                animation
-                    .bars
-                    .advance(elapsed, Motion::Demo, &Level::default());
-                Some(canvas::Action::request_redraw_at(*now + FRAME))
+                // Starts over when the switch for the motion is turned.
+                let smooth = self.smooth;
+                let tour = animation
+                    .tour
+                    .take_if(|tour| tour.motion().is_smooth() == smooth);
+                let tour = animation.tour.insert(tour.unwrap_or_else(|| Tour::new(smooth)));
+                tour.advance(elapsed);
+                let pause = match tour.pause() {
+                    pause if pause <= QUICK => pause,
+                    pause => pause.max(FRAME),
+                };
+                Some(canvas::Action::request_redraw_at(*now + pause))
             }
             Event::Window(window::Event::Unfocused) => {
                 animation.paused = true;
@@ -122,6 +135,9 @@ impl<Message> canvas::Program<Message> for Preview {
             .ground
             .draw(renderer, bounds.size(), colours, ground);
 
+        let Some(tour) = &animation.tour else {
+            return vec![ground];
+        };
         // The renderer paints again where the shapes of this frame and of
         // the one before lie: that takes away a pill that was bigger or
         // somewhere else, and puts the desktop back there.
@@ -141,11 +157,8 @@ impl<Message> canvas::Program<Message> for Preview {
         let left = (bounds.x + left).round() - bounds.x;
         let top = (bounds.y + top).round() - bounds.y;
         frame.translate(Vector::new(left, top));
-        let content = Content::Bars {
-            bars: &animation.bars,
-            live: true,
-        };
-        self.pill.draw(&mut frame, pill, content, Pointer::Away);
+        self.pill
+            .draw_motion(&mut frame, pill, tour.motion(), Pointer::Away);
         vec![ground, frame.into_geometry()]
     }
 }

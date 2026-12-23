@@ -40,6 +40,8 @@ pub enum Action {
     Size(PillSize),
     Position(PillPosition),
     Animation(PillAnimation),
+    /// Switches the smooth motion on or off.
+    Smooth,
     /// The slider is here now, in percent.
     Transparency(u8),
     /// An arrow key on the slider: one step more transparent, or less.
@@ -111,6 +113,10 @@ impl PillForm {
             }
             Action::Animation(animation) => {
                 pill.animation = animation;
+                outcome.changed = true;
+            }
+            Action::Smooth => {
+                pill.smooth_animations = !pill.smooth_animations;
                 outcome.changed = true;
             }
             Action::Transparency(percent) => {
@@ -251,6 +257,25 @@ mod tests {
         };
         assert_eq!(pill, chosen);
         assert_eq!(form, PillForm::default());
+    }
+
+    #[test]
+    fn the_switch_turns_the_smooth_motion_off_and_on_again() {
+        let mut pill = Pill::default();
+        let mut form = PillForm::default();
+        assert!(pill.smooth_animations);
+        assert!(form.act(Action::Smooth, &mut pill).changed);
+        let still = Pill {
+            smooth_animations: false,
+            ..Pill::default()
+        };
+        assert_eq!(pill, still);
+        assert!(form.act(Action::Smooth, &mut pill).changed);
+        assert_eq!(pill, Pill::default());
+        // Back to default brings the motion back with the rest.
+        form.act(Action::Smooth, &mut pill);
+        form.act(Action::Reset, &mut pill);
+        assert!(pill.smooth_animations);
     }
 
     #[test]
