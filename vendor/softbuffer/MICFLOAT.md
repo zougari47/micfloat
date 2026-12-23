@@ -6,5 +6,5 @@ format in `src/backends/wayland/buffer.rs` from `Xrgb8888` to `Argb8888`.
 
 Also removed: its tests, benches and development dependencies.
 
-Delete this folder and the `[patch.crates-io]` entry in `native/Cargo.toml`
+Delete this folder and the `[patch.crates-io]` entry in `Cargo.toml`
 once iced uses a softbuffer that supports transparency.
