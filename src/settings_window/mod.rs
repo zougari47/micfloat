@@ -78,7 +78,8 @@ pub enum Message {
     Model(usize, Action),
     /// News from a download: the model, which of its downloads, and what.
     Download(usize, u32, download::Event),
-    /// Something typed in the search box of the Models page.
+    /// Something typed in the search box of the Models page, or a language
+    /// chosen there.
     Models(model_list::Action),
     /// Something chosen, picked or typed on the Pill page.
     Pill(pill_form::Action),
@@ -286,7 +287,7 @@ impl State {
             }
             Message::Models(action) => {
                 self.focus = None;
-                let outcome = self.list.act(action);
+                let outcome = self.list.act(action, &mut self.settings);
                 return self.follow(outcome);
             }
             Message::Pill(action) => {

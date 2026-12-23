@@ -1,9 +1,12 @@
-//! What is typed in the search box of the Models page, and which models
-//! that leaves.
+//! What is typed in the search box of the Models page, which models that
+//! leaves, and the language that the user fixes for a model.
+
+use std::fmt;
 
 use super::library::{Library, Status};
 use super::word_list::Outcome;
 use crate::models::{self, Model, languages};
+use crate::settings::Settings;
 
 const SEARCH: &str = "model-search";
 /// The id of the search box, the only text field of the page.
@@ -17,6 +20,47 @@ pub enum Action {
     Focus,
     /// Empties the search box, which shows all models again.
     Clear,
+    /// A language was picked for the model in use.
+    Language(Language),
+    /// The left or the right arrow key on the list of languages: the
+    /// language before, or with `true` the one after.
+    Step(bool),
+    /// Enter on the list of languages. The arrow keys change it.
+    Nothing,
+}
+
+/// What the list of languages offers: one language by its code, or nothing,
+/// with which the model finds the language out by itself.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Language(pub Option<&'static str>);
+
+impl fmt::Display for Language {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self.0 {
+            None => "Detect by itself",
+            Some(code) => languages::name(code).unwrap_or(code),
+        })
+    }
+}
+
+impl Language {
+    /// What the list offers for this model: to find the language out, then
+    /// its languages by their names. Nothing for a model that cannot be
+    /// told a language.
+    pub fn choices(model: &Model) -> Vec<Self> {
+        let mut codes = model.kind.languages_to_tell().to_vec();
+        if codes.is_empty() {
+            return Vec::new();
+        }
+        codes.sort_by_key(|code| languages::name(code).unwrap_or(code));
+        let languages = codes.into_iter().map(|code| Self(Some(code)));
+        std::iter::once(Self(None)).chain(languages).collect()
+    }
+
+    /// What the settings choose for this model.
+    pub fn chosen(model: &Model, settings: &Settings) -> Self {
+        Self(model.kind.language(settings.language.as_deref()))
+    }
 }
 
 /// The models that the page lists, by their places in the catalogue and in
@@ -42,7 +86,7 @@ pub struct ModelList {
 }
 
 impl ModelList {
-    pub fn act(&mut self, action: Action) -> Outcome {
+    pub fn act(&mut self, action: Action, settings: &mut Settings) -> Outcome {
         let mut outcome = Outcome::default();
         match action {
             Action::Typed(search) => self.search = search,
@@ -52,6 +96,24 @@ impl ModelList {
                 // Ready for another try.
                 outcome.focus = Some(SEARCH);
             }
+            Action::Language(language) => outcome.changed = choose(language, settings),
+            Action::Step(forward) => {
+                let Some(model) = models::find(&settings.model) else {
+                    return outcome;
+                };
+                let choices = Language::choices(model);
+                let chosen = Language::chosen(model, settings);
+                let place = choices.iter().position(|choice| *choice == chosen);
+                let next = match (place, forward) {
+                    (Some(place), true) => place + 1,
+                    (Some(place), false) => place.saturating_sub(1),
+                    (None, _) => 0,
+                };
+                if let Some(language) = choices.get(next) {
+                    outcome.changed = choose(*language, settings);
+                }
+            }
+            Action::Nothing => {}
         }
         outcome
     }
@@ -73,6 +135,19 @@ impl ModelList {
         }
         listing
     }
+}
+
+/// Writes the language into the settings, if the model in use can be told
+/// one. Returns true if the settings changed.
+fn choose(language: Language, settings: &mut Settings) -> bool {
+    let can_be_told = models::find(&settings.model)
+        .is_some_and(|model| !model.kind.languages_to_tell().is_empty());
+    let language = language.0.map(str::to_owned);
+    if !can_be_told || settings.language == language {
+        return false;
+    }
+    settings.language = language;
+    true
 }
 
 /// The words of a text in small letters. What is neither a letter nor a
@@ -287,15 +362,89 @@ mod tests {
     }
 
     #[test]
-    fn typing_and_clear_change_the_search() {
+    fn typing_and_clear_change_only_the_search() {
+        let mut settings = Settings::default();
         let mut list = ModelList::default();
-        let outcome = list.act(Action::Typed("fre".into()));
+        let outcome = list.act(Action::Typed("fre".into()), &mut settings);
         assert_eq!(outcome, Outcome::default());
         assert_eq!(list.search, "fre");
-        let outcome = list.act(Action::Clear);
+        let outcome = list.act(Action::Clear, &mut settings);
         assert!(!outcome.changed);
         assert_eq!(outcome.focus, Some(SEARCH));
         assert!(list.search.is_empty());
-        assert_eq!(list.act(Action::Focus).focus, Some(SEARCH));
+        assert_eq!(list.act(Action::Focus, &mut settings).focus, Some(SEARCH));
+        assert_eq!(list.act(Action::Nothing, &mut settings), Outcome::default());
+        assert_eq!(settings, Settings::default());
+    }
+
+    #[test]
+    fn the_list_of_languages_starts_with_detect_and_goes_by_name() {
+        let whisper = models::find("whisper-base").unwrap();
+        let choices = Language::choices(whisper);
+        assert_eq!(choices.len(), 100);
+        assert_eq!(choices[0], Language(None));
+        assert_eq!(choices[0].to_string(), "Detect by itself");
+        let names: Vec<String> = choices[1..].iter().map(Language::to_string).collect();
+        assert!(names.is_sorted());
+        assert_eq!(names[0], "Afrikaans");
+        assert_eq!(names[2], "Amharic");
+        assert_eq!(names[3], "Arabic");
+        assert!(choices.contains(&Language(Some("fr"))));
+        // These find the language out, or know one: there is nothing to choose.
+        for id in ["moonshine-base-en", "parakeet-tdt-0.6b-v3", "moonshine-base-ar"] {
+            assert!(Language::choices(models::find(id).unwrap()).is_empty(), "{id}");
+        }
+    }
+
+    #[test]
+    fn a_language_is_kept_for_a_model_that_can_be_told_one() {
+        let mut list = ModelList::default();
+        let mut settings = Settings {
+            model: "whisper-small".into(),
+            ..Settings::default()
+        };
+        let whisper = models::find("whisper-small").unwrap();
+        assert_eq!(Language::chosen(whisper, &settings), Language(None));
+        let french = Action::Language(Language(Some("fr")));
+        assert!(list.act(french.clone(), &mut settings).changed);
+        assert_eq!(settings.language.as_deref(), Some("fr"));
+        assert_eq!(Language::chosen(whisper, &settings), Language(Some("fr")));
+        // The same choice again changes nothing.
+        assert!(!list.act(french.clone(), &mut settings).changed);
+        assert!(list.act(Action::Language(Language(None)), &mut settings).changed);
+        assert_eq!(settings.language, None);
+
+        // A code that the user wrote and no model knows shows as "detect".
+        settings.language = Some("klingon".into());
+        assert_eq!(Language::chosen(whisper, &settings), Language(None));
+
+        // Moonshine cannot be told a language: the choice stays as it is.
+        let mut settings = Settings::default();
+        assert!(!list.act(french, &mut settings).changed);
+        assert!(!list.act(Action::Step(true), &mut settings).changed);
+        assert_eq!(settings, Settings::default());
+    }
+
+    #[test]
+    fn the_arrow_keys_go_through_the_languages_and_stop_at_the_ends() {
+        let mut list = ModelList::default();
+        let mut settings = Settings {
+            model: "whisper-base".into(),
+            ..Settings::default()
+        };
+        // Before "detect" there is nothing.
+        assert!(!list.act(Action::Step(false), &mut settings).changed);
+        assert_eq!(settings.language, None);
+        assert!(list.act(Action::Step(true), &mut settings).changed);
+        assert_eq!(settings.language.as_deref(), Some("af"));
+        assert!(list.act(Action::Step(true), &mut settings).changed);
+        assert_eq!(settings.language.as_deref(), Some("sq"));
+        assert!(list.act(Action::Step(false), &mut settings).changed);
+        assert!(list.act(Action::Step(false), &mut settings).changed);
+        assert_eq!(settings.language, None);
+        // After the last language there is nothing either.
+        settings.language = Some("yo".into());
+        assert!(!list.act(Action::Step(true), &mut settings).changed);
+        assert_eq!(settings.language.as_deref(), Some("yo"));
     }
 }

@@ -6,8 +6,9 @@
 
 use iced::font::{Family, Weight};
 use iced::theme::Palette;
-use iced::widget::{button, container, progress_bar, scrollable, slider, text_input};
-use iced::{Border, Color, Font, Theme, border};
+use iced::overlay::menu;
+use iced::widget::{button, container, pick_list, progress_bar, scrollable, slider, text_input};
+use iced::{Border, Color, Font, Shadow, Theme, border};
 
 use super::widgets::Role;
 
@@ -285,6 +286,38 @@ impl Look {
             placeholder: self.faint,
             value: self.ink,
             selection: self.selection,
+        }
+    }
+
+    /// A box that opens a list to choose one of many things from.
+    pub fn picker(&self, focused: bool, status: pick_list::Status) -> pick_list::Style {
+        let hovered = status != pick_list::Status::Active;
+        pick_list::Style {
+            text_color: self.ink,
+            placeholder_color: self.faint,
+            handle_color: self.muted,
+            background: if hovered { self.row_hover } else { self.window }.into(),
+            border: Border {
+                color: if focused { self.focus } else { self.switch_off },
+                width: if focused { 2.0 } else { 1.0 },
+                radius: BUTTON_RADIUS.into(),
+            },
+        }
+    }
+
+    /// The list that such a box opens.
+    pub fn picker_list(&self) -> menu::Style {
+        menu::Style {
+            background: self.card.into(),
+            border: Border {
+                color: self.switch_off,
+                width: 1.0,
+                radius: BUTTON_RADIUS.into(),
+            },
+            text_color: self.ink,
+            selected_text_color: self.ink,
+            selected_background: self.badge.into(),
+            shadow: Shadow::default(),
         }
     }
 
