@@ -70,6 +70,17 @@ const PLACE_MARK: Size = Size::new(16.0, 6.0);
 /// Bars with less contrast than this to their background are hard to see.
 const BARS_SEEN: f32 = 2.0;
 const HARD_TO_SEE: &str = "These bars are hard to see on this background.";
+const NEXT_TIME: &str = "The next dictation shows what you chose.";
+const AUTO: &str = "Auto follows your desktop: cream when it is light, graphite when it is dark. \
+                    The next dictation shows what you chose.";
+
+/// The words under the page. Only Auto needs explaining.
+fn note(color: PillColor) -> &'static str {
+    match color {
+        PillColor::Auto => AUTO,
+        _ => NEXT_TIME,
+    }
+}
 
 fn editing(context: &Context) -> Option<OwnColor> {
     // Only Custom has colours to pick.
@@ -172,14 +183,11 @@ fn view(context: &Context) -> Element<'static, Message> {
         focused(),
         Message::Pill(Action::Reset),
     );
-    let note = text(
-        "Auto follows your desktop: cream when it is light, graphite when it is dark. \
-         The next dictation shows what you chose.",
-    )
-    .size(look::SMALL)
-    .color(look.faint)
-    .line_height(1.45)
-    .width(Length::Fill);
+    let note = text(note(pill.color))
+        .size(look::SMALL)
+        .color(look.faint)
+        .line_height(1.45)
+        .width(Length::Fill);
 
     widgets::page(vec![
         widgets::card(look, vec![pill_preview::preview(look, pill)]),
@@ -376,4 +384,20 @@ fn choice_row(label: &'static str, choices: Part) -> Part {
     container(row![text(label), choices].spacing(16).align_y(iced::Center))
         .padding([8, 12])
         .into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_note_explains_auto_only_while_auto_is_chosen() {
+        assert!(note(PillColor::Auto).starts_with("Auto follows your desktop"));
+        assert!(note(PillColor::Auto).ends_with(NEXT_TIME));
+        for (color, name) in COLORS {
+            if color != PillColor::Auto {
+                assert_eq!(note(color), NEXT_TIME, "{name}");
+            }
+        }
+    }
 }
