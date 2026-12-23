@@ -110,6 +110,26 @@ impl Bars {
         &self.heights
     }
 
+    /// The seconds that the bars have moved for, for shapes that travel.
+    pub fn time(&self) -> f32 {
+        self.time
+    }
+
+    /// How far the bars are above their height in silence, from 0 to 1, at a
+    /// place between the first bar (0) and the last (1). Evened out between
+    /// neighbours, for a shape that is one line and not many bars.
+    pub fn swing_at(&self, along: f32) -> f32 {
+        let even = |bar: usize| {
+            let before = self.heights[bar.saturating_sub(1)];
+            let after = self.heights[(bar + 1).min(BARS - 1)];
+            (before + 2.0 * self.heights[bar] + after) / 4.0
+        };
+        let place = along.clamp(0.0, 1.0) * (BARS - 1) as f32;
+        let left = (place as usize).min(BARS - 2);
+        let height = even(left) + (even(left + 1) - even(left)) * (place - left as f32);
+        ((height - REST) / (1.0 - REST)).clamp(0.0, 1.0)
+    }
+
     pub fn advance(&mut self, elapsed: Duration, motion: Motion, level: &Level) {
         let dt = elapsed.as_secs_f32().min(0.1);
         self.time += dt;
@@ -266,6 +286,33 @@ mod tests {
         }
         assert!(tallest_ever > 0.5 && tallest_ever < 0.85);
         assert!(lowest_peak < 0.3);
+    }
+
+    #[test]
+    fn the_swing_is_nothing_in_silence_and_follows_the_voice() {
+        let mut bars = Bars::default();
+        let places = [0.0, 0.1, 0.33, 0.5, 0.77, 1.0];
+        assert_eq!(bars.time(), 0.0);
+        for _ in 0..30 {
+            bars.advance(FRAME, Motion::Voice, &level(0.0));
+        }
+        assert!(places.iter().all(|place| bars.swing_at(*place) < 0.001));
+        assert!((bars.time() - 30.0 * FRAME.as_secs_f32()).abs() < 0.001);
+
+        let quiet = level(0.002);
+        for _ in 0..30 {
+            bars.advance(FRAME, Motion::Voice, &quiet);
+        }
+        let loud = level(0.3);
+        for _ in 0..10 {
+            bars.advance(FRAME, Motion::Voice, &loud);
+        }
+        let swings = places.map(|place| bars.swing_at(place));
+        assert!(swings.iter().all(|swing| (0.0..=1.0).contains(swing)));
+        assert!(swings[3] > 0.3, "{swings:?}");
+        // Places outside the bars count as the ends.
+        assert_eq!(bars.swing_at(-1.0), bars.swing_at(0.0));
+        assert_eq!(bars.swing_at(2.0), bars.swing_at(1.0));
     }
 
     #[test]

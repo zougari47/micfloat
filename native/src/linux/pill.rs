@@ -14,7 +14,7 @@ use iced_layershell::settings::{LayerShellSettings, Settings};
 use super::color_scheme;
 use crate::meter::{Bars, Level, Motion};
 use crate::pill_look::{self, Content, Look, Pointer};
-use crate::settings::{self, PillColor, PillPosition};
+use crate::settings::{self, PillColor, PillPosition, Side};
 use crate::timing;
 
 const FRAME: Duration = Duration::from_millis(33);
@@ -45,10 +45,7 @@ pub fn run(
     let dark = chosen.color == PillColor::Auto && color_scheme::is_dark();
     let look = Look::new(chosen, dark);
     let size = look.size();
-    let (anchor, margin) = match chosen.position {
-        PillPosition::Bottom => (Anchor::Bottom, (0, 0, pill_look::MARGIN, 0)),
-        PillPosition::Top => (Anchor::Top, (pill_look::MARGIN, 0, 0, 0)),
-    };
+    let (anchor, margin) = place(chosen.position);
     let cancelled = Arc::new(Mutex::new(false));
     let updates = Mutex::new(Some(updates));
     let on_finish: Rc<dyn Fn()> = Rc::new(on_finish);
@@ -93,6 +90,23 @@ pub fn run(
 
     let cancelled = *cancelled.lock().unwrap();
     Ok(cancelled)
+}
+
+/// The edges of the screen that hold the pill, and how far it stays from the
+/// top, the right, the bottom and the left one. Held by one edge only, the
+/// pill is in the middle of it.
+fn place(position: PillPosition) -> (Anchor, (i32, i32, i32, i32)) {
+    let gap = pill_look::MARGIN;
+    let (edge, top, bottom) = if position.is_top() {
+        (Anchor::Top, gap, 0)
+    } else {
+        (Anchor::Bottom, 0, gap)
+    };
+    match position.side() {
+        Side::Left => (edge | Anchor::Left, (top, 0, bottom, gap)),
+        Side::Centre => (edge, (top, 0, bottom, 0)),
+        Side::Right => (edge | Anchor::Right, (top, gap, bottom, 0)),
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -271,6 +285,48 @@ impl canvas::Program<Message> for Pill {
             mouse::Interaction::Pointer
         } else {
             mouse::Interaction::default()
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_middle_places_are_held_as_before_and_the_corners_by_two_edges() {
+        let gap = pill_look::MARGIN;
+        // What the version with two places did.
+        assert_eq!(
+            place(PillPosition::Bottom),
+            (Anchor::Bottom, (0, 0, gap, 0))
+        );
+        assert_eq!(place(PillPosition::Top), (Anchor::Top, (gap, 0, 0, 0)));
+
+        let corners = [
+            (
+                PillPosition::BottomLeft,
+                Anchor::Bottom | Anchor::Left,
+                (0, 0, gap, gap),
+            ),
+            (
+                PillPosition::BottomRight,
+                Anchor::Bottom | Anchor::Right,
+                (0, gap, gap, 0),
+            ),
+            (
+                PillPosition::TopLeft,
+                Anchor::Top | Anchor::Left,
+                (gap, 0, 0, gap),
+            ),
+            (
+                PillPosition::TopRight,
+                Anchor::Top | Anchor::Right,
+                (gap, gap, 0, 0),
+            ),
+        ];
+        for (position, anchor, margin) in corners {
+            assert_eq!(place(position), (anchor, margin), "{position:?}");
         }
     }
 }

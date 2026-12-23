@@ -107,9 +107,10 @@ impl<Message> canvas::Program<Message> for Preview {
         frame.fill(&desktop, self.desktop);
 
         let pill = self.pill.size();
-        let top = match self.position {
-            PillPosition::Top => MARGIN,
-            PillPosition::Bottom => bounds.height - MARGIN - pill.height,
+        let top = if self.position.is_top() {
+            MARGIN
+        } else {
+            bounds.height - MARGIN - pill.height
         };
         // On whole pixels of the window, or the pill would look soft.
         let left = (bounds.x + (bounds.width - pill.width) / 2.0).round() - bounds.x;
@@ -180,10 +181,11 @@ impl Swatch {
     fn paint(&self, frame: &mut Frame, hovered: bool) {
         let centre = frame.center();
         // The left and the right half, which differ only for Auto.
-        let halves = [
-            Palette::of(self.color, false),
-            Palette::of(self.color, true),
-        ];
+        let pill = Pill {
+            color: self.color,
+            ..Pill::default()
+        };
+        let halves = [Palette::of(&pill, false), Palette::of(&pill, true)];
 
         for (palette, start) in halves.iter().zip([0.5 * PI, -0.5 * PI]) {
             let half = Path::new(|path| {

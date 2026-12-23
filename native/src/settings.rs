@@ -4,8 +4,8 @@ use std::fs::{self, File};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
-use serde::de::DeserializeOwned;
-use serde::{Deserialize, Serialize};
+use serde::de::{DeserializeOwned, Error as _};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use toml::{Table, Value};
 
 use crate::words::Pair;
@@ -74,11 +74,32 @@ impl Default for Shortcut {
 
 /// How the pill looks and where it is. A running pill keeps its look: these
 /// are read when a dictation starts.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 pub struct Pill {
     pub color: PillColor,
+    /// The user's own two colours. Only `PillColor::Custom` shows them, but
+    /// they are kept while another colour is chosen.
+    pub custom_background: Rgb,
+    pub custom_bars: Rgb,
+    pub transparency: Transparency,
     pub size: PillSize,
     pub position: PillPosition,
+    pub animation: PillAnimation,
+}
+
+impl Default for Pill {
+    fn default() -> Self {
+        Self {
+            color: PillColor::default(),
+            // Honey with dark bars: what Custom shows until the user picks.
+            custom_background: Rgb(0xf4, 0xb8, 0x60),
+            custom_bars: Rgb(0x2b, 0x27, 0x22),
+            transparency: Transparency::default(),
+            size: PillSize::default(),
+            position: PillPosition::default(),
+            animation: PillAnimation::default(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
@@ -93,6 +114,83 @@ pub enum PillColor {
     Forest,
     Rose,
     Lavender,
+    /// The two colours that the user picked.
+    Custom,
+}
+
+/// A colour without transparency: red, green and blue. In the file it is
+/// written as web pages write it, such as "#f4b860".
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Rgb(pub u8, pub u8, pub u8);
+
+impl Rgb {
+    /// Reads "#f4b860", "f4b860" or the short "#fb6", in small or big
+    /// letters. Nothing for anything else.
+    pub fn parse(text: &str) -> Option<Self> {
+        let digits = text.trim();
+        let digits = digits.strip_prefix('#').unwrap_or(digits);
+        if !digits.bytes().all(|digit| digit.is_ascii_hexdigit()) {
+            return None;
+        }
+        let part = |range| u8::from_str_radix(&digits[range], 16).ok();
+        match digits.len() {
+            6 => Some(Self(part(0..2)?, part(2..4)?, part(4..6)?)),
+            // Each digit stands for two of itself.
+            3 => Some(Self(part(0..1)? * 17, part(1..2)? * 17, part(2..3)? * 17)),
+            _ => None,
+        }
+    }
+
+    pub fn hex(self) -> String {
+        format!("#{:02x}{:02x}{:02x}", self.0, self.1, self.2)
+    }
+}
+
+impl Serialize for Rgb {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(&self.hex())
+    }
+}
+
+impl<'de> Deserialize<'de> for Rgb {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let text = String::deserialize(deserializer)?;
+        Self::parse(&text).ok_or_else(|| D::Error::custom("not a colour such as \"#f4b860\""))
+    }
+}
+
+/// How much of what is behind the pill shows through its background, in
+/// percent. Never more than `MAX`, so that the pill cannot disappear.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize)]
+pub struct Transparency(u8);
+
+impl Transparency {
+    pub const MAX: u8 = 60;
+
+    /// More than `MAX` counts as `MAX`.
+    pub fn new(percent: u8) -> Self {
+        Self(percent.min(Self::MAX))
+    }
+
+    pub fn percent(self) -> u8 {
+        self.0
+    }
+
+    /// How solid the background is: 1 hides all that is behind it.
+    pub fn opacity(self) -> f32 {
+        1.0 - f32::from(self.percent()) / 100.0
+    }
+}
+
+impl<'de> Deserialize<'de> for Transparency {
+    /// A number outside the range counts as the nearest end of it.
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let percent = f64::deserialize(deserializer)?;
+        if percent.is_nan() {
+            return Err(D::Error::custom("not a number"));
+        }
+        Ok(Self::new(percent.round().clamp(0.0, 100.0) as u8))
+    }
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
@@ -104,13 +202,50 @@ pub enum PillSize {
     Large,
 }
 
-/// The edge of the screen that the pill is in the middle of.
+/// Where on the screen the pill is. `Bottom` and `Top` are the middle of
+/// that edge, which is all that older settings files know.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
+#[serde(rename_all = "snake_case")]
 pub enum PillPosition {
+    BottomLeft,
     #[default]
     Bottom,
+    BottomRight,
+    TopLeft,
     Top,
+    TopRight,
+}
+
+/// Where the pill is between the left and the right of the screen.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Side {
+    Left,
+    Centre,
+    Right,
+}
+
+impl PillPosition {
+    pub const fn is_top(self) -> bool {
+        matches!(self, Self::TopLeft | Self::Top | Self::TopRight)
+    }
+
+    pub const fn side(self) -> Side {
+        match self {
+            Self::BottomLeft | Self::TopLeft => Side::Left,
+            Self::Bottom | Self::Top => Side::Centre,
+            Self::BottomRight | Self::TopRight => Side::Right,
+        }
+    }
+}
+
+/// What moves in the pill while the user speaks.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PillAnimation {
+    #[default]
+    Bars,
+    Wave,
+    Dots,
 }
 
 impl Default for Settings {
@@ -182,8 +317,13 @@ impl Settings {
             },
             pill: Pill {
                 color: key(&pill, "color").unwrap_or_default(),
+                custom_background: key(&pill, "custom_background")
+                    .unwrap_or(default.pill.custom_background),
+                custom_bars: key(&pill, "custom_bars").unwrap_or(default.pill.custom_bars),
+                transparency: key(&pill, "transparency").unwrap_or_default(),
                 size: key(&pill, "size").unwrap_or_default(),
                 position: key(&pill, "position").unwrap_or_default(),
+                animation: key(&pill, "animation").unwrap_or_default(),
             },
             words: words.into_iter().filter_map(usable("words")).collect(),
         }
@@ -366,22 +506,252 @@ mod tests {
         let path = dir.join("settings.toml");
         let settings = Settings {
             pill: Pill {
-                color: PillColor::Ocean,
+                color: PillColor::Custom,
+                custom_background: Rgb(0x1f, 0x2a, 0x44),
+                custom_bars: Rgb(0xff, 0xd1, 0x66),
+                transparency: Transparency::new(35),
                 size: PillSize::Small,
-                position: PillPosition::Top,
+                position: PillPosition::TopRight,
+                animation: PillAnimation::Wave,
             },
             ..Settings::default()
         };
         settings.save_to(&path).unwrap();
         let text = fs::read_to_string(&path).unwrap();
-        let pill = "\n[pill]\ncolor = \"ocean\"\nsize = \"small\"\nposition = \"top\"\n";
+        let pill = "\n[pill]\ncolor = \"custom\"\ncustom_background = \"#1f2a44\"\n\
+                    custom_bars = \"#ffd166\"\ntransparency = 35\nsize = \"small\"\n\
+                    position = \"top_right\"\nanimation = \"wave\"\n";
         assert!(text.ends_with(pill), "{text}");
         assert_eq!(Settings::load_from(&path), settings);
 
         Settings::default().save_to(&path).unwrap();
         let text = fs::read_to_string(&path).unwrap();
-        let pill = "\n[pill]\ncolor = \"auto\"\nsize = \"medium\"\nposition = \"bottom\"\n";
+        let pill = "\n[pill]\ncolor = \"auto\"\ncustom_background = \"#f4b860\"\n\
+                    custom_bars = \"#2b2722\"\ntransparency = 0\nsize = \"medium\"\n\
+                    position = \"bottom\"\nanimation = \"bars\"\n";
         assert!(text.ends_with(pill), "{text}");
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// The pill of a file with only these lines under `[pill]`.
+    fn pill_of(dir: &Path, lines: &str) -> Pill {
+        let path = dir.join("settings.toml");
+        fs::write(&path, format!("model = \"m\"\n\n[pill]\n{lines}\n")).unwrap();
+        let settings = Settings::load_from(&path);
+        // Whatever the pill says, the rest of the file counts.
+        assert_eq!(settings.model, "m", "{lines}");
+        settings.pill
+    }
+
+    #[test]
+    fn a_pill_from_the_version_before_keeps_its_place_and_gets_the_new_defaults() {
+        let dir = dir("pill-before");
+        // All that the version before wrote, and all that it could write.
+        let places = [("bottom", PillPosition::Bottom), ("top", PillPosition::Top)];
+        for (word, position) in places {
+            let lines = format!("color = \"forest\"\nsize = \"large\"\nposition = \"{word}\"");
+            let pill = Pill {
+                color: PillColor::Forest,
+                size: PillSize::Large,
+                position,
+                ..Pill::default()
+            };
+            assert_eq!(pill_of(&dir, &lines), pill);
+            assert_eq!(position.side(), Side::Centre);
+        }
+        let default = Pill::default();
+        assert_eq!(default.transparency.percent(), 0);
+        assert_eq!(default.transparency.opacity(), 1.0);
+        assert_eq!(default.animation, PillAnimation::Bars);
+        assert_eq!(default.position, PillPosition::Bottom);
+        assert_eq!(names(&dir), ["settings.toml"]);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn the_pill_can_be_in_six_places() {
+        let dir = dir("pill-places");
+        let places = [
+            ("bottom_left", PillPosition::BottomLeft, false, Side::Left),
+            ("bottom", PillPosition::Bottom, false, Side::Centre),
+            (
+                "bottom_right",
+                PillPosition::BottomRight,
+                false,
+                Side::Right,
+            ),
+            ("top_left", PillPosition::TopLeft, true, Side::Left),
+            ("top", PillPosition::Top, true, Side::Centre),
+            ("top_right", PillPosition::TopRight, true, Side::Right),
+        ];
+        for (word, position, top, side) in places {
+            let pill = pill_of(&dir, &format!("position = \"{word}\"\nsize = \"small\""));
+            assert_eq!(pill.position, position, "{word}");
+            assert_eq!((position.is_top(), position.side()), (top, side), "{word}");
+            assert_eq!(pill.size, PillSize::Small);
+        }
+        for wrong in [
+            "\"left\"",
+            "\"Top\"",
+            "\"bottom-left\"",
+            "\"middle\"",
+            "2",
+            "true",
+        ] {
+            let pill = pill_of(&dir, &format!("position = {wrong}\nsize = \"small\""));
+            assert_eq!(pill.position, PillPosition::Bottom, "{wrong}");
+            assert_eq!(pill.size, PillSize::Small);
+        }
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_wrong_value_of_the_pill_costs_only_its_own_key() {
+        let dir = dir("pill-wrong");
+        let good = "color = \"custom\"\ncustom_background = \"#102030\"\n\
+                    custom_bars = \"#A0B0C0\"\ntransparency = 40\nsize = \"large\"\n\
+                    position = \"top_left\"\nanimation = \"dots\"";
+        let all_good = Pill {
+            color: PillColor::Custom,
+            custom_background: Rgb(0x10, 0x20, 0x30),
+            custom_bars: Rgb(0xa0, 0xb0, 0xc0),
+            transparency: Transparency::new(40),
+            size: PillSize::Large,
+            position: PillPosition::TopLeft,
+            animation: PillAnimation::Dots,
+        };
+        assert_eq!(pill_of(&dir, good), all_good);
+
+        let default = Pill::default();
+        // Each line is made wrong in turn, and only its key falls back.
+        let wrong: [(&str, &str, Pill); 7] = [
+            (
+                "color = \"custom\"",
+                "color = \"neon\"",
+                Pill {
+                    color: default.color,
+                    ..all_good
+                },
+            ),
+            (
+                "custom_background = \"#102030\"",
+                "custom_background = \"blue\"",
+                Pill {
+                    custom_background: default.custom_background,
+                    ..all_good
+                },
+            ),
+            (
+                "custom_bars = \"#A0B0C0\"",
+                "custom_bars = 255",
+                Pill {
+                    custom_bars: default.custom_bars,
+                    ..all_good
+                },
+            ),
+            (
+                "transparency = 40",
+                "transparency = \"half\"",
+                Pill {
+                    transparency: default.transparency,
+                    ..all_good
+                },
+            ),
+            (
+                "size = \"large\"",
+                "size = 3",
+                Pill {
+                    size: default.size,
+                    ..all_good
+                },
+            ),
+            (
+                "position = \"top_left\"",
+                "position = \"north\"",
+                Pill {
+                    position: default.position,
+                    ..all_good
+                },
+            ),
+            (
+                "animation = \"dots\"",
+                "animation = \"fire\"",
+                Pill {
+                    animation: default.animation,
+                    ..all_good
+                },
+            ),
+        ];
+        for (line, wrong_line, expected) in wrong {
+            assert!(good.contains(line));
+            assert_eq!(
+                pill_of(&dir, &good.replace(line, wrong_line)),
+                expected,
+                "{wrong_line}"
+            );
+            // A missing key gets its default as well.
+            let without = good.replace(line, "");
+            assert_eq!(pill_of(&dir, &without), expected, "without {line}");
+        }
+        // The file is not counted as broken.
+        assert_eq!(names(&dir), ["settings.toml"]);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_colour_is_read_as_web_pages_write_it() {
+        assert_eq!(Rgb::parse("#f4b860"), Some(Rgb(0xf4, 0xb8, 0x60)));
+        assert_eq!(Rgb::parse("F4B860"), Some(Rgb(0xf4, 0xb8, 0x60)));
+        assert_eq!(Rgb::parse(" #000000 "), Some(Rgb(0, 0, 0)));
+        assert_eq!(Rgb::parse("#fb6"), Some(Rgb(0xff, 0xbb, 0x66)));
+        assert_eq!(Rgb::parse("fff"), Some(Rgb(255, 255, 255)));
+        for wrong in [
+            "",
+            "#",
+            "#f4b86",
+            "#f4b8600",
+            "#f4b86g",
+            "red",
+            "#ff00ff80",
+            "##ffffff",
+        ] {
+            assert_eq!(Rgb::parse(wrong), None, "{wrong}");
+        }
+        // Not ASCII, and as long as a colour in bytes.
+        assert_eq!(Rgb::parse("#\u{e9}\u{e9}\u{e9}"), None);
+        assert_eq!(Rgb(0xf4, 0xb8, 0x60).hex(), "#f4b860");
+        assert_eq!(Rgb(0, 10, 255).hex(), "#000aff");
+        assert_eq!(Rgb::parse(&Rgb(1, 2, 3).hex()), Some(Rgb(1, 2, 3)));
+    }
+
+    #[test]
+    fn the_pill_never_gets_more_transparent_than_its_limit() {
+        let dir = dir("pill-transparency");
+        let values = [
+            ("0", 0),
+            ("25", 25),
+            ("60", 60),
+            // Past an end of the range is that end.
+            ("61", 60),
+            ("100", 60),
+            ("1000000", 60),
+            ("-5", 0),
+            ("37.4", 37),
+            ("inf", 60),
+            // Not a number at all: the default.
+            ("nan", 0),
+            ("\"50\"", 0),
+            ("true", 0),
+        ];
+        for (value, percent) in values {
+            let pill = pill_of(&dir, &format!("transparency = {value}\nsize = \"large\""));
+            assert_eq!(pill.transparency.percent(), percent, "{value}");
+            assert_eq!(pill.size, PillSize::Large);
+        }
+        assert_eq!(Transparency::new(200).percent(), Transparency::MAX);
+        assert_eq!(Transparency::new(50).opacity(), 0.5);
+        // At its most transparent the background still covers two fifths.
+        assert!((Transparency::new(Transparency::MAX).opacity() - 0.4).abs() < 0.001);
         fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -400,8 +770,12 @@ mod tests {
             },
             pill: Pill {
                 color: PillColor::Lavender,
+                custom_background: Rgb(0, 0x80, 0xff),
+                custom_bars: Rgb(0xff, 0xff, 0xff),
+                transparency: Transparency::new(Transparency::MAX),
                 size: PillSize::Large,
-                position: PillPosition::Top,
+                position: PillPosition::BottomLeft,
+                animation: PillAnimation::Dots,
             },
             words: vec![pair("mic float", "MicFloat"), pair("say \"hi\"", "")],
         };
