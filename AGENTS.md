@@ -30,6 +30,7 @@ A helper that outlives an update starts the new program for each dictation, but 
 Every file starts with a `//!` comment that says what it is for.
 
 - `src/linux/` holds all platform code: the pill (layer-shell), the portals, the clipboard, autostart, the single-instance files, and the places of the user's files. The rest of `src/` stays free of platform code, so that another platform is a sibling of this folder.
+- The pill is three files without platform code and one with. `src/pill_motion.rs` works out how the pill looks at every moment: it is told what happened and how much time has passed, asks no clock and knows no window, and its tests run it frame by frame. `src/meter.rs` moves the bars and `src/pill_look.rs` draws. `src/linux/pill.rs` only makes the surface, tells the time and takes the clicks; a pill for another desktop does the same and reuses the rest. With `smooth_animations = false` under `[pill]` the pill is what it was before it could move, pixel for pixel: keep that when the motion changes.
 - `src/settings_window/`: one file per page in `pages/`. What a page knows and does lives next to it (`library.rs`, `key_form.rs`, `pill_form.rs`, `word_list.rs`) and is tested without a window.
 - `src/helper/`: the helper. `presses.rs` decides what a press means, with no clock and no process in it.
 - `src/online/`: Speechmatics. It runs only when the settings say online; the model on the computer and the online service never stand in for each other.
