@@ -16,13 +16,14 @@ pub mod shortcuts;
 use std::ffi::{CString, OsStr};
 use std::fs::File;
 use std::io::{self, Write};
-use std::os::fd::{AsRawFd, FromRawFd};
+use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::os::unix::process::CommandExt;
 use std::process::{Command, Stdio};
 use std::sync::OnceLock;
 use std::thread;
+use std::time::Duration;
 
 /// The name the desktop knows the app by. There has to be an installed desktop
 /// file with this name: see `packaging/linux`.
@@ -187,6 +188,67 @@ fn unchanged_file_parts(smaps: &str) -> Vec<(usize, usize)> {
         wanted = range.filter(|(start, end)| from_a_file && read_only && start < end);
     }
     parts
+}
+
+/// Wakes a thread that sleeps in `wait_for`, from another thread.
+pub struct Wake(OwnedFd);
+
+impl Wake {
+    pub fn new() -> io::Result<Self> {
+        // SAFETY: `eventfd` takes no pointers, and the new descriptor
+        // belongs to the returned value.
+        unsafe {
+            let descriptor = libc::eventfd(0, libc::EFD_CLOEXEC | libc::EFD_NONBLOCK);
+            if descriptor < 0 {
+                return Err(io::Error::last_os_error());
+            }
+            Ok(Self(OwnedFd::from_raw_fd(descriptor)))
+        }
+    }
+
+    pub fn descriptor(&self) -> RawFd {
+        self.0.as_raw_fd()
+    }
+
+    pub fn ring(&self) {
+        let one = 1u64.to_ne_bytes();
+        // SAFETY: the buffer is eight bytes long and lives through the call.
+        unsafe { libc::write(self.descriptor(), one.as_ptr().cast(), one.len()) };
+    }
+
+    /// Takes the rings so far, so that the next wait really waits.
+    pub fn quiet(&self) {
+        let mut count = [0u8; 8];
+        // SAFETY: the buffer is eight bytes long and lives through the call.
+        // The descriptor does not block.
+        unsafe { libc::read(self.descriptor(), count.as_mut_ptr().cast(), count.len()) };
+    }
+}
+
+/// Sleeps until one of the descriptors can be read, or for `patience`.
+/// Without it, this sleeps for as long as nothing happens, and costs nothing.
+pub fn wait_for(descriptors: &[RawFd], patience: Option<Duration>) {
+    let mut waiting: Vec<libc::pollfd> = descriptors
+        .iter()
+        .map(|fd| libc::pollfd {
+            fd: *fd,
+            events: libc::POLLIN,
+            revents: 0,
+        })
+        .collect();
+    let patience = patience.map_or(-1, |patience| {
+        // Rounded up, so that a wait for less than a millisecond is one.
+        patience.as_millis().saturating_add(1).min(i32::MAX as u128) as i32
+    });
+    // SAFETY: the pointer and the length are those of `waiting`, which lives
+    // through the call.
+    unsafe {
+        libc::poll(
+            waiting.as_mut_ptr(),
+            waiting.len() as libc::nfds_t,
+            patience,
+        )
+    };
 }
 
 /// Ends the process at once. The usual exit runs the C++ destructors of the

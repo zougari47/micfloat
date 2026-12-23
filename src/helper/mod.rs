@@ -11,7 +11,6 @@ pub mod remote;
 pub mod status;
 
 use std::ffi::CString;
-use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -21,9 +20,9 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use crate::linux;
 use crate::linux::instance::{self, Claim};
 use crate::linux::shortcuts::{Closed, News, Problem, Shortcuts};
+use crate::linux::{self, Wake, wait_for};
 use crate::settings::Settings;
 use crate::timing;
 use presses::{Action, Event, Presses};
@@ -389,67 +388,6 @@ fn open_kde_shortcuts() {
         Ok(mut settings) => drop(thread::spawn(move || settings.wait())),
         Err(error) => eprintln!("micfloat: could not open the system settings: {error}"),
     }
-}
-
-/// Wakes the helper from another thread.
-struct Wake(OwnedFd);
-
-impl Wake {
-    fn new() -> std::io::Result<Self> {
-        // SAFETY: `eventfd` takes no pointers, and the new descriptor
-        // belongs to the returned value.
-        unsafe {
-            let descriptor = libc::eventfd(0, libc::EFD_CLOEXEC | libc::EFD_NONBLOCK);
-            if descriptor < 0 {
-                return Err(std::io::Error::last_os_error());
-            }
-            Ok(Self(OwnedFd::from_raw_fd(descriptor)))
-        }
-    }
-
-    fn descriptor(&self) -> RawFd {
-        self.0.as_raw_fd()
-    }
-
-    fn ring(&self) {
-        let one = 1u64.to_ne_bytes();
-        // SAFETY: the buffer is eight bytes long and lives through the call.
-        unsafe { libc::write(self.descriptor(), one.as_ptr().cast(), one.len()) };
-    }
-
-    /// Takes the rings so far, so that the next wait really waits.
-    fn quiet(&self) {
-        let mut count = [0u8; 8];
-        // SAFETY: the buffer is eight bytes long and lives through the call.
-        // The descriptor does not block.
-        unsafe { libc::read(self.descriptor(), count.as_mut_ptr().cast(), count.len()) };
-    }
-}
-
-/// Sleeps until one of the descriptors can be read, or for `patience`.
-/// Without it, this sleeps for as long as nothing happens, and costs nothing.
-fn wait_for(descriptors: &[RawFd], patience: Option<Duration>) {
-    let mut waiting: Vec<libc::pollfd> = descriptors
-        .iter()
-        .map(|fd| libc::pollfd {
-            fd: *fd,
-            events: libc::POLLIN,
-            revents: 0,
-        })
-        .collect();
-    let patience = patience.map_or(-1, |patience| {
-        // Rounded up, so that a wait for less than a millisecond is one.
-        patience.as_millis().saturating_add(1).min(i32::MAX as u128) as i32
-    });
-    // SAFETY: the pointer and the length are those of `waiting`, which lives
-    // through the call.
-    unsafe {
-        libc::poll(
-            waiting.as_mut_ptr(),
-            waiting.len() as libc::nfds_t,
-            patience,
-        )
-    };
 }
 
 /// The files to take away when the helper ends.
