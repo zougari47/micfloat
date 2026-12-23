@@ -12,6 +12,7 @@ pub const PAGE: Page = Page {
     name: "Online",
     view,
     controls,
+    arrows: super::no_arrows,
     fields: key_form::FIELDS,
     before_fields: PLACES.len(),
 };

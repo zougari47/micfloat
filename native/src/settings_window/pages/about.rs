@@ -8,6 +8,7 @@ pub const PAGE: Page = Page {
     name: "About",
     view,
     controls: |_| Vec::new(),
+    arrows: super::no_arrows,
     fields: &[],
     before_fields: 0,
 };

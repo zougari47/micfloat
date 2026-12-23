@@ -13,6 +13,7 @@ pub const PAGE: Page = Page {
     name: "Models",
     view,
     controls,
+    arrows: super::no_arrows,
     fields: &[],
     before_fields: 0,
 };

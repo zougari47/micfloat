@@ -25,6 +25,9 @@ pub struct Page {
     pub view: fn(&Context) -> Element<'static, Message>,
     /// What Enter does on each control that Tab stops at, in that order.
     pub controls: fn(&Context) -> Vec<Message>,
+    /// What the left or the right arrow key does on the control with this
+    /// place in `controls`. `true` is the right one.
+    pub arrows: fn(&Context, usize, bool) -> Option<Message>,
     /// The ids of the page's text fields. Tab visits them one after the
     /// other.
     pub fields: &'static [&'static str],
@@ -44,6 +47,11 @@ pub struct Context<'a> {
     pub look: Look,
     /// Which of the page's controls the keyboard is on.
     pub focus: Option<usize>,
+}
+
+/// For a page on which the arrow keys do nothing.
+pub fn no_arrows(_context: &Context, _control: usize, _right: bool) -> Option<Message> {
+    None
 }
 
 /// In the order of the sidebar.

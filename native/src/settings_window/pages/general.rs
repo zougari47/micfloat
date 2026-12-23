@@ -11,6 +11,7 @@ pub const PAGE: Page = Page {
     name: "General",
     view,
     controls,
+    arrows: super::no_arrows,
     fields: &[],
     before_fields: 0,
 };

@@ -277,6 +277,8 @@ impl State {
                         .map(move |field| Message::Tab(forward, field));
                 }
                 Key::Named(Named::Enter | Named::Space) => return self.press_focused(),
+                Key::Named(Named::ArrowLeft) => return self.arrow_on_focused(false),
+                Key::Named(Named::ArrowRight) => return self.arrow_on_focused(true),
                 Key::Named(Named::Escape) => self.focus = None,
                 _ => {}
             },
@@ -430,6 +432,23 @@ impl State {
             }
         }
         Task::none()
+    }
+
+    /// The left or the right arrow key, for the control the keyboard is on.
+    fn arrow_on_focused(&mut self, right: bool) -> Task<Message> {
+        let control = self
+            .focus
+            .and_then(|focus| focus.checked_sub(pages::ALL.len()));
+        let message =
+            control.and_then(|control| (self.page().arrows)(&self.context(), control, right));
+        let Some(message) = message else {
+            return Task::none();
+        };
+        let focus = self.focus;
+        let task = self.update(message);
+        // As with Enter: a key keeps the focus.
+        self.focus = focus;
+        task
     }
 
     fn view(&self) -> Element<'_, Message> {

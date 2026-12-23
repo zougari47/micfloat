@@ -12,6 +12,7 @@ pub const PAGE: Page = Page {
     name: "My words",
     view,
     controls,
+    arrows: super::no_arrows,
     fields: word_list::FIELDS,
     before_fields: 0,
 };
