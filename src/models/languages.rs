@@ -2,6 +2,13 @@
 //! themselves use, with their names in English.
 
 pub const ENGLISH: &[&str] = &["en"];
+pub const ARABIC: &[&str] = &["ar"];
+/// The 25 languages of Parakeet TDT v3.
+pub const EUROPEAN: &[&str] = &[
+    "bg", "cs", "da", "de", "el", "en", "es", "et", "fi", "fr", "hr", "hu",
+    "it", "lt", "lv", "mt", "nl", "pl", "pt", "ro", "ru", "sk", "sl", "sv",
+    "uk",
+];
 /// The languages of Whisper, as its own list of codes has them.
 pub const WHISPER: &[&str] = &[
     "af", "am", "ar", "as", "az", "ba", "be", "bg", "bn", "bo", "br", "bs",
@@ -64,8 +71,13 @@ mod tests {
             assert!(name.starts_with(|letter: char| letter.is_ascii_uppercase()), "{name}");
         }
         assert_eq!(WHISPER.len(), 99);
-        for code in WHISPER {
+        assert_eq!(EUROPEAN.len(), 25);
+        for code in [ENGLISH, ARABIC, EUROPEAN, WHISPER].concat() {
             assert!(name(code).is_some(), "{code}");
+        }
+        // Whisper knows every language that the others write.
+        for code in [ENGLISH, ARABIC, EUROPEAN].concat() {
+            assert!(WHISPER.contains(&code), "{code}");
         }
         assert_eq!(name("en"), Some("English"));
         assert_eq!(name("ar"), Some("Arabic"));

@@ -252,13 +252,28 @@ mod tests {
     #[test]
     fn the_catalogue_is_sound() {
         assert_eq!(ALL[0].id, DEFAULT);
-        assert_eq!(ALL[0].size(), 141_313_910);
-        assert_eq!(ALL[1].size(), 661_288_526);
+        // The bytes that a download brings, as the page of each model says.
+        let sizes = [
+            ("moonshine-base-en", 141_313_910),
+            ("moonshine-tiny-en", 44_256_550),
+            ("parakeet-tdt-0.6b-v2-en", 661_288_526),
+            ("parakeet-tdt-0.6b-v3", 671_607_391),
+            ("whisper-base", 160_609_290),
+            ("whisper-small", 375_485_327),
+            ("whisper-large-v3-turbo", 1_036_613_791),
+            ("moonshine-base-ar", 141_314_070),
+        ];
+        let listed: Vec<(&str, u64)> = ALL.iter().map(|model| (model.id, model.size())).collect();
+        assert_eq!(listed, sizes);
         for (index, model) in ALL.iter().enumerate() {
             assert!(ALL[..index].iter().all(|other| other.id != model.id));
             let plain = |letter: char| letter.is_ascii_alphanumeric() || "-.".contains(letter);
             assert!(model.id.chars().all(plain) && !model.id.starts_with('.'));
             assert!(model.source.starts_with("https://"));
+            for words in [model.name, model.author, model.licence, model.description] {
+                assert!(!words.is_empty() && words.trim() == words, "{words}");
+            }
+            assert!(model.description.ends_with('.'), "{}", model.id);
             assert!(!model.languages.is_empty());
             for (index, code) in model.languages.iter().enumerate() {
                 assert!(languages::name(code).is_some(), "{code}");
@@ -277,6 +292,8 @@ mod tests {
                 let hex = |letter: char| letter.is_ascii_digit() || ('a'..='f').contains(&letter);
                 assert!(file.sha256.chars().all(hex));
                 for url in std::iter::once(file.url).chain(file.backup) {
+                    // From the page that the card links to.
+                    assert!(url.starts_with(&format!("{}/resolve/", model.source)), "{url}");
                     assert!(url.starts_with("https://"), "{url}");
                     assert!(url.ends_with(file.name), "{url}");
                     assert!(is_pinned(url), "{url}");
