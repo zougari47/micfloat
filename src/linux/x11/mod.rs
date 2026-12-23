@@ -2,6 +2,7 @@
 //! XWayland for a Wayland desktop without layer-shell. The program speaks
 //! the protocol itself, so it needs no X11 library on the computer.
 
+pub mod clipboard_server;
 pub mod pill;
 
 use std::error::Error;

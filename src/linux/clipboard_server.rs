@@ -9,6 +9,9 @@
 //!
 //! Text is offered both as the clipboard and as the primary selection, because
 //! Shift+Insert reads the first in most apps and the second in most terminals.
+//!
+//! This is the Wayland way. On a desktop without layer-shell the process does
+//! the same with X11 selections, in `x11::clipboard_server`.
 
 use std::fs::File;
 use std::io::{self, Read, Write};
@@ -30,8 +33,9 @@ use wayland_protocols::ext::data_control::v1::client::{
 };
 
 use super::clipboard::{Request, answer};
+use super::{desktop, x11};
 
-const TEXT_TYPES: [&str; 5] = [
+pub(super) const TEXT_TYPES: [&str; 5] = [
     "text/plain;charset=utf-8",
     "text/plain",
     "UTF8_STRING",
@@ -42,15 +46,15 @@ const TEXT_TYPES: [&str; 5] = [
 const SECRET_TYPE: &str = "x-kde-passwordManagerHint";
 
 /// Limits for saving one selection.
-const SAVE_BYTES: usize = 64 * 1024 * 1024;
-const SAVE_TIME: Duration = Duration::from_millis(1500);
+pub(super) const SAVE_BYTES: usize = 64 * 1024 * 1024;
+pub(super) const SAVE_TIME: Duration = Duration::from_millis(1500);
 /// How long an app may take to read the text after the paste keys.
-const READ_TIMEOUT: Duration = Duration::from_secs(2);
+pub(super) const READ_TIMEOUT: Duration = Duration::from_secs(2);
 /// Some apps read more than once, so wait for this much quiet.
-const READ_QUIET: Duration = Duration::from_millis(500);
+pub(super) const READ_QUIET: Duration = Duration::from_millis(500);
 
 /// MIME types with their data.
-type Content = Vec<(String, Arc<[u8]>)>;
+pub(super) type Content = Vec<(String, Arc<[u8]>)>;
 
 #[derive(Clone, Copy)]
 enum Selection {
@@ -67,7 +71,13 @@ pub fn run() {
         libc::prctl(libc::PR_SET_NAME, c"micfloat-clip".as_ptr());
     }
     let _ = std::env::set_current_dir("/");
-    if let Err(error) = serve() {
+    // On a desktop without layer-shell the clipboard is an X11 one.
+    let served = match desktop::current() {
+        Ok(desktop) if desktop.shows_through_x11() => x11::clipboard_server::serve(),
+        Ok(_) => serve(),
+        Err(error) => Err(error.into()),
+    };
+    if let Err(error) = served {
         say(&error.to_string());
     }
 }
@@ -167,7 +177,7 @@ fn wait(
     Ok(fds[1].revents != 0)
 }
 
-fn poll_in(fd: i32) -> libc::pollfd {
+pub(super) fn poll_in(fd: i32) -> libc::pollfd {
     libc::pollfd {
         fd,
         events: libc::POLLIN,
@@ -175,7 +185,7 @@ fn poll_in(fd: i32) -> libc::pollfd {
     }
 }
 
-fn poll(fds: &mut [libc::pollfd], timeout_ms: i32) -> io::Result<()> {
+pub(super) fn poll(fds: &mut [libc::pollfd], timeout_ms: i32) -> io::Result<()> {
     // SAFETY: the pointer and the length describe a valid slice.
     let result = unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as libc::nfds_t, timeout_ms) };
     match result {
@@ -187,7 +197,7 @@ fn poll(fds: &mut [libc::pollfd], timeout_ms: i32) -> io::Result<()> {
     }
 }
 
-fn say(answer: &str) {
+pub(super) fn say(answer: &str) {
     // Fails only when the dictation is already over.
     let _ = writeln!(io::stdout(), "{answer}");
 }
@@ -433,7 +443,7 @@ impl Server {
     }
 }
 
-fn plain_text(text: &str) -> Content {
+pub(super) fn plain_text(text: &str) -> Content {
     let data: Arc<[u8]> = text.as_bytes().into();
     TEXT_TYPES
         .iter()
@@ -441,14 +451,14 @@ fn plain_text(text: &str) -> Content {
         .collect()
 }
 
-fn secret_text(text: &str) -> Content {
+pub(super) fn secret_text(text: &str) -> Content {
     let mut content = plain_text(text);
     content.push((SECRET_TYPE.into(), b"secret".as_slice().into()));
     content
 }
 
 /// Leaves out what is not worth or not safe to keep.
-fn types_to_save(mut types: Vec<String>) -> Vec<String> {
+pub(super) fn types_to_save(mut types: Vec<String>) -> Vec<String> {
     // Password managers remove their secrets after a while. A copy of ours
     // would stay.
     if types.iter().any(|name| name == SECRET_TYPE) {
