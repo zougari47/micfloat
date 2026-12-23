@@ -2,7 +2,7 @@
 //! under it a strip with all the hues. Only the Settings window uses this.
 
 use iced::widget::canvas::{self, Canvas, Frame, Path, Stroke, gradient};
-use iced::{Color, Element, Event, Point, Rectangle, Renderer, Size, Theme, mouse};
+use iced::{Color, Element, Event, Point, Rectangle, Renderer, Size, Theme, mouse, window};
 
 use super::look::{Look, ROW_RADIUS};
 use super::widgets::Kept;
@@ -71,7 +71,7 @@ impl Hsv {
 pub enum Picked {
     /// The button is down on this colour.
     Colour(Hsv),
-    /// The button was let go.
+    /// The button was let go, or the window does not hold the mouse.
     Done,
 }
 
@@ -175,7 +175,19 @@ impl<Message> canvas::Program<Message> for Area<Message> {
             Event::Mouse(mouse::Event::CursorMoved { .. }) if drag.dragging => {
                 pick(cursor.position()?)
             }
-            Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) if drag.dragging => {
+            // Let go, or as good as. A window may never hear of the button
+            // going up, and the colour would follow the mouse from then on.
+            // But a mouse that leaves the window or comes back to it is not
+            // held by it any more, and neither is one of a window that lost
+            // the keyboard.
+            Event::Mouse(
+                mouse::Event::ButtonReleased(mouse::Button::Left)
+                | mouse::Event::CursorLeft
+                | mouse::Event::CursorEntered,
+            )
+            | Event::Window(window::Event::Unfocused)
+                if drag.dragging =>
+            {
                 drag.dragging = false;
                 Some(canvas::Action::publish((self.on_pick)(Picked::Done)))
             }
@@ -395,6 +407,63 @@ mod tests {
     }
 
     fn picked(_: Picked) {}
+
+    #[test]
+    fn a_drag_ends_with_the_button_or_when_the_window_loses_the_mouse() {
+        let area = Area {
+            part: Part::Shades,
+            look: Look::new(false, iced::Font::DEFAULT),
+            hsv: Hsv::of(Rgb(0x10, 0x80, 0x90)),
+            on_pick: |picked| picked,
+        };
+        let bounds = Rectangle::new(Point::new(100.0, 50.0), Size::new(220.0, 120.0));
+        let inside = mouse::Cursor::Available(Point::new(150.0, 100.0));
+        let outside = mouse::Cursor::Available(Point::new(900.0, 0.0));
+        let press = Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left));
+        let moved = Event::Mouse(mouse::Event::CursorMoved {
+            position: Point::ORIGIN,
+        });
+        let said = |drag: &mut Drag, event: &Event, cursor| {
+            canvas::Program::update(&area, drag, event, bounds, cursor)
+                .and_then(|action| action.into_inner().0)
+        };
+
+        let ends = [
+            Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)),
+            Event::Mouse(mouse::Event::CursorLeft),
+            Event::Mouse(mouse::Event::CursorEntered),
+            Event::Window(window::Event::Unfocused),
+        ];
+        for end in ends {
+            let mut drag = Drag::default();
+            // Nothing follows a mouse that is not held down, and a press
+            // next to the area starts nothing.
+            assert_eq!(said(&mut drag, &moved, inside), None);
+            assert_eq!(said(&mut drag, &end, inside), None);
+            assert_eq!(said(&mut drag, &press, outside), None);
+
+            let first = said(&mut drag, &press, inside);
+            assert!(matches!(first, Some(Picked::Colour(_))), "{end:?}");
+            // The drag goes on outside the area, at its nearest edge.
+            let corner = Hsv {
+                saturation: 1.0,
+                value: 1.0,
+                ..area.hsv
+            };
+            assert_eq!(
+                said(&mut drag, &moved, outside),
+                Some(Picked::Colour(corner))
+            );
+
+            assert_eq!(
+                said(&mut drag, &end, outside),
+                Some(Picked::Done),
+                "{end:?}"
+            );
+            assert_eq!(said(&mut drag, &moved, inside), None, "{end:?}");
+            assert_eq!(said(&mut drag, &end, inside), None, "{end:?}");
+        }
+    }
 
     #[test]
     fn each_part_of_the_picker_changes_only_what_it_shows() {
