@@ -146,9 +146,14 @@ fn show(
     // When to draw next. Nothing if only something that happens draws.
     let mut next = Some(Instant::now());
     let mut raise_at = Instant::now() + RAISE_EVERY;
+    // Something that arrived while the display answered a question.
+    let mut early = None;
     loop {
         let mut changed = false;
-        while let Some(event) = conn.poll_for_event()? {
+        while let Some(event) = match early.take() {
+            Some(event) => Some(event),
+            None => conn.poll_for_event()?,
+        } {
             changed = true;
             match event {
                 Event::MotionNotify(moved) => pointer = Some(to_pill(moved.event_x, moved.event_y)),
@@ -210,6 +215,10 @@ fn show(
             raise_at = now + RAISE_EVERY;
         }
         conn.flush()?;
+        early = conn.poll_for_event()?;
+        if early.is_some() {
+            continue;
+        }
         let until = next.map_or(raise_at, |at| at.min(raise_at));
         let patience = until.saturating_duration_since(Instant::now());
         wait_for(&[display.descriptor(), wake.descriptor()], Some(patience));
