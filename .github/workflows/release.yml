@@ -1,0 +1,161 @@
+# Builds and publishes a release when a version tag is pushed, such as v1.0.0.
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  # To create the release and upload its files.
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  # The names of the release files. install.sh has the same names at its top:
+  # change both together. A release holds
+  #   micfloat-<version>-x86_64-linux.tar.gz   (PROGRAM-<version>-TARGET)
+  #   SHA256SUMS                               (CHECKSUMS)
+  PROGRAM: micfloat
+  APP_ID: com.alpha.micfloat
+  TARGET: x86_64-linux
+  CHECKSUMS: SHA256SUMS
+
+jobs:
+  release:
+    name: Build and publish
+    # The oldest Ubuntu that GitHub offers. A program built here runs on every
+    # system with glibc 2.35 or newer; one built on a newer system would not
+    # start on an older one. install.sh checks for this version (MIN_GLIBC).
+    runs-on: ubuntu-22.04
+    timeout-minutes: 90
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Check that the tag is the version in Cargo.toml
+        id: names
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
+          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::The tag is $GITHUB_REF_NAME, but Cargo.toml says version $version: the tag has to be v$version."
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "archive=$PROGRAM-$version-$TARGET" >> "$GITHUB_OUTPUT"
+
+      # The same packages as in test.yml.
+      - name: Install the libraries that the build needs
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config libasound2-dev libdbus-1-dev libxkbcommon-dev
+
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal --no-self-update
+          rustup default stable
+
+      # The build script of sherpa-onnx-sys downloads the speech library, as
+      # static libraries, from the releases of k2-fsa/sherpa-onnx on GitHub.
+      # They become part of the program: it needs no extra file to run.
+      - name: Run the tests
+        run: cargo test --locked
+
+      - name: Build the release program
+        run: cargo build --release --locked
+
+      - name: Strip the program
+        run: strip "target/release/$PROGRAM"
+
+      # The README lists the libraries that the program needs on the user's
+      # PC. A new one must not come in unseen.
+      - name: Check the shared libraries that the program needs
+        run: |
+          program="target/release/$PROGRAM"
+          ldd "$program"
+          echo "Newest glibc version asked for: $(objdump -T "$program" | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -n 1)"
+          known="ld-linux-x86-64.so.2 libasound.so.2 libc.so.6 libdbus-1.so.3 libdl.so.2 libgcc_s.so.1 libm.so.6 libpthread.so.0 libstdc++.so.6"
+          for library in $(readelf -d "$program" | sed -n 's/.*(NEEDED).*\[\(.*\)\].*/\1/p'); do
+            case " $known " in
+              *" $library "*) ;;
+              *)
+                echo "::error::The program needs $library, which the README and install.sh do not know about."
+                exit 1
+                ;;
+            esac
+          done
+
+      - name: Pack the archive and write its checksum
+        env:
+          ARCHIVE: ${{ steps.names.outputs.archive }}
+        run: |
+          mkdir -p "dist/$ARCHIVE"
+          cp "target/release/$PROGRAM" install.sh uninstall.sh LICENSE README.md \
+            "packaging/linux/$APP_ID.desktop" "dist/$ARCHIVE/"
+          chmod 755 "dist/$ARCHIVE/$PROGRAM" "dist/$ARCHIVE/install.sh" "dist/$ARCHIVE/uninstall.sh"
+          tar -C dist --owner=0 --group=0 --numeric-owner -czf "dist/$ARCHIVE.tar.gz" "$ARCHIVE"
+          rm -r "dist/$ARCHIVE"
+          (cd dist && sha256sum "$ARCHIVE.tar.gz" > "$CHECKSUMS" && cat "$CHECKSUMS")
+          ls -l dist
+
+      # Both ways of install.sh, with a throwaway home folder: from the
+      # unpacked archive, and the one-line way with the files above standing
+      # in for the release page. This fails if install.sh and this workflow
+      # do not agree on the file names.
+      - name: Try the installer on the archive
+        env:
+          ARCHIVE: ${{ steps.names.outputs.archive }}
+          VERSION: ${{ steps.names.outputs.version }}
+        run: |
+          try="$RUNNER_TEMP/try"
+          mkdir -p "$try/unpacked" "$try/pages/latest/download" "$try/pages/download/v$VERSION"
+          cp "dist/$ARCHIVE.tar.gz" "dist/$CHECKSUMS" "$try/pages/latest/download/"
+          cp "dist/$ARCHIVE.tar.gz" "dist/$CHECKSUMS" "$try/pages/download/v$VERSION/"
+          tar -C "$try/unpacked" -xzf "dist/$ARCHIVE.tar.gz"
+
+          installed() {
+            test -x "$1/.local/bin/$PROGRAM"
+            grep -qx "Exec=$1/.local/bin/$PROGRAM settings" "$1/.local/share/applications/$APP_ID.desktop"
+            # No helper runs here, so the answer is "not running", with exit code 1.
+            env -i HOME="$1" "$1/.local/bin/$PROGRAM" helper status || [ $? -eq 1 ]
+          }
+
+          echo "::group::From the unpacked archive"
+          env -i HOME="$try/home1" PATH="$PATH" sh "$try/unpacked/$ARCHIVE/install.sh"
+          installed "$try/home1"
+          env -i HOME="$try/home1" PATH="$PATH" sh "$try/unpacked/$ARCHIVE/uninstall.sh"
+          test ! -e "$try/home1/.local/bin/$PROGRAM"
+          echo "::endgroup::"
+
+          echo "::group::The one-line way, latest release"
+          env -i HOME="$try/home2" PATH="$PATH" MICFLOAT_BASE_URL="file://$try/pages" sh < install.sh
+          installed "$try/home2"
+          echo "::endgroup::"
+
+          echo "::group::The one-line way, this version"
+          env -i HOME="$try/home3" PATH="$PATH" MICFLOAT_BASE_URL="file://$try/pages" sh -s -- "v$VERSION" < install.sh
+          installed "$try/home3"
+          echo "::endgroup::"
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ steps.names.outputs.version }}
+          ARCHIVE: ${{ steps.names.outputs.archive }}
+        run: |
+          set -- "$GITHUB_REF_NAME" "dist/$ARCHIVE.tar.gz" "dist/$CHECKSUMS" \
+            --title "MicFloat $VERSION" --generate-notes --verify-tag
+          # A version such as 1.1.0-rc1 is a pre-release: the one-line install
+          # takes the latest release that is not one.
+          case $VERSION in
+            *-*) set -- "$@" --prerelease ;;
+          esac
+          gh release create "$@"

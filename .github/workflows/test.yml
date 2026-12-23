@@ -1,0 +1,73 @@
+# Runs the tests of a pull request. Only the tests: the release program is
+# built by release.yml, when a version tag is pushed.
+name: Tests
+
+on:
+  pull_request:
+    # Only when the app itself changes, not for the README or other docs.
+    paths:
+      - "src/**"
+      - "assets/**"
+      - "vendor/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - ".github/workflows/test.yml"
+
+permissions:
+  contents: read
+
+# A new push to a pull request stops the run of the push before it.
+concurrency:
+  group: tests-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  # Both make the build and its cache smaller. The tests need neither.
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+
+jobs:
+  test:
+    name: cargo test
+    # The system that release.yml builds on, so that a pull request that
+    # cannot be built there fails here already.
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      # The same packages as in release.yml.
+      - name: Install the libraries that the build needs
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config libasound2-dev libdbus-1-dev libxkbcommon-dev
+
+      - name: Install Rust
+        id: rust
+        run: |
+          rustup toolchain install stable --profile minimal --no-self-update
+          rustup default stable
+          echo "version=$(rustc --version | cut -d ' ' -f 2)" >> "$GITHUB_OUTPUT"
+
+      # The first run of a pull request compiles every dependency. Later runs
+      # of the same pull request compile only what changed.
+      - name: Reuse the compiled dependencies of an earlier run
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            target
+          key: tests-${{ runner.os }}-rust-${{ steps.rust.outputs.version }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: |
+            tests-${{ runner.os }}-rust-${{ steps.rust.outputs.version }}-
+
+      # The build script of sherpa-onnx-sys downloads the speech library, as
+      # static libraries, from the releases of k2-fsa/sherpa-onnx on GitHub.
+      - name: Run the tests
+        run: cargo test --locked
