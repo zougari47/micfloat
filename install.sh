@@ -41,7 +41,7 @@ Usage: sh install.sh [options] [version]
   version         install this release, for example 1.0.0, instead of the
                   latest one (only when the script downloads the program)
   --prefix DIR    put the program in DIR/bin (default: ~/.local)
-  --force         install even if this desktop is not supported yet
+  --force         install for root as well
   -h, --help      show this text
 
 The same as variables: MICFLOAT_VERSION, MICFLOAT_PREFIX, MICFLOAT_FORCE=1.
@@ -49,56 +49,59 @@ EOF
 }
 
 # ---------------------------------------------------------------------------
-# Which desktops work. This is the one place to change when GNOME and X11 are
-# supported.
+# Which desktops work, and what each of them needs. This is the one place
+# that knows.
 #
-# The pill needs Wayland with the layer-shell protocol. X11 has no Wayland,
-# and GNOME's Wayland has no layer-shell.
+# The pill is a layer-shell surface on a Wayland desktop that has layer-shell
+# (KDE Plasma, Hyprland, Sway). Elsewhere it is an X11 window: in an X11
+# session, and through XWayland on GNOME, whose Wayland has no layer-shell.
+# The program finds this out itself when it starts (src/linux/desktop.rs).
+# Here the user is only told early what is missing.
 #
-# Sets DESKTOP_STATE to "ok", to "unknown" (no desktop is seen from here), or
-# to "unsupported" with the reason in DESKTOP_REASON.
+# Sets DESKTOP_KIND to "wayland", "gnome", "x11" or "unknown" (no desktop is
+# seen from here).
 # ---------------------------------------------------------------------------
 check_desktop() {
-    DESKTOP_STATE=ok
-    DESKTOP_REASON=""
     session=${XDG_SESSION_TYPE:-}
     desktop=$(printf '%s' "${XDG_CURRENT_DESKTOP:-${XDG_SESSION_DESKTOP:-}}" | tr '[:lower:]' '[:upper:]')
 
     if [ -z "${WAYLAND_DISPLAY:-}" ] && [ "$session" != wayland ]; then
         if [ -n "${DISPLAY:-}" ] || [ "$session" = x11 ]; then
-            DESKTOP_STATE=unsupported
-            DESKTOP_REASON="This desktop session uses X11. MicFloat does not work on X11 yet: it needs a Wayland session."
+            DESKTOP_KIND=x11
         else
-            DESKTOP_STATE=unknown
+            DESKTOP_KIND=unknown
         fi
         return 0
     fi
     case $desktop in
-        *GNOME*)
-            DESKTOP_STATE=unsupported
-            DESKTOP_REASON="This desktop is GNOME. MicFloat does not work on GNOME yet: its pill needs a part of Wayland (layer-shell) that GNOME does not have."
-            ;;
+        *GNOME*) DESKTOP_KIND=gnome ;;
+        *) DESKTOP_KIND=wayland ;;
     esac
     return 0
 }
 
-require_supported_desktop() {
+# Says what this desktop lacks. Nothing stops the install: the program works
+# with less, and says itself what it cannot do.
+tell_about_desktop() {
     check_desktop
-    case $DESKTOP_STATE in
-        ok) ;;
-        unknown)
-            warn "Could not see a desktop from here. MicFloat needs a Wayland desktop such as KDE Plasma 6."
-            ;;
-        unsupported)
-            if [ "$FORCE" = 1 ]; then
-                warn "$DESKTOP_REASON"
-                warn "Installing anyway, because you asked with --force."
-            else
-                printf 'Error: %s\n' "$DESKTOP_REASON" >&2
-                say "Works now: KDE Plasma 6 on Wayland. Hyprland, Sway and other wlroots desktops should work." >&2
-                say "To install anyway, run the installer again with --force." >&2
-                exit 1
+    case $DESKTOP_KIND in
+        wayland) ;;
+        gnome)
+            say "This desktop is GNOME: MicFloat shows its pill through XWayland here."
+            if ! command -v Xwayland >/dev/null 2>&1; then
+                warn "Could not find Xwayland, which the pill needs on GNOME (Debian/Ubuntu: xwayland, Fedora: xorg-x11-server-Xwayland, Arch: xorg-xwayland)."
+            elif [ -z "${DISPLAY:-}" ]; then
+                warn "XWayland does not seem to be on in this session (DISPLAY is not set). The pill needs it on GNOME."
             fi
+            ;;
+        x11)
+            say "This is an X11 session: MicFloat uses X11 for its pill, the clipboard and the keys."
+            # Until the windows of the program are built for X11 too: see
+            # WINDOWS_ON_X11 in src/linux/desktop.rs.
+            warn "The Settings window of this version does not open in an X11 session yet. See \"X11 sessions\" in the README for what works."
+            ;;
+        unknown)
+            warn "Could not see a desktop from here. MicFloat needs a desktop session, Wayland or X11."
             ;;
     esac
 }
@@ -182,9 +185,10 @@ check_libraries() {
     fi
 
     # These two are loaded when the program starts, so ldd does not list them.
-    # Every Wayland desktop has them; this only warns.
+    # Every Wayland desktop has them; this only warns. An X11 session does
+    # without them.
     listed=$(ldconfig -p 2>/dev/null || /sbin/ldconfig -p 2>/dev/null || true)
-    if [ -n "$listed" ]; then
+    if [ -n "$listed" ] && [ "$DESKTOP_KIND" != x11 ]; then
         for library in libwayland-client.so.0 libxkbcommon.so.0; do
             case $listed in
                 *"$library"*) ;;
@@ -499,7 +503,7 @@ main() {
 
     say "MicFloat installer"
     check_system
-    require_supported_desktop
+    tell_about_desktop
     set_paths
     trap cleanup EXIT
     trap 'exit 1' HUP INT TERM
@@ -513,7 +517,11 @@ main() {
 
     say ""
     say "MicFloat${VERSION:+ $VERSION} is installed."
-    say "Next: open MicFloat from the app menu, choose a model, then hold Meta+M and speak."
+    case $DESKTOP_KIND in
+        x11) say "Next: see \"X11 sessions\" in the README. The command '$PROGRAM' starts a dictation, and again finishes it." ;;
+        gnome) say "Next: open MicFloat from the app menu and choose a model. Its General page shows the key to hold while you speak, or how to give it one." ;;
+        *) say "Next: open MicFloat from the app menu, choose a model, then hold Meta+M and speak." ;;
+    esac
 }
 
 # Nothing runs before the whole script has arrived.
