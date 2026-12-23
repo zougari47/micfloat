@@ -15,7 +15,8 @@ use ureq::{Agent, Request, Response};
 
 use super::{Failure, Patience, Provider, agent, failure};
 
-pub const URL: &str = "https://eu1.asr.api.speechmatics.com/v2";
+/// The address without a region, as the service's own JavaScript client has it.
+pub const URL: &str = "https://asr.api.speechmatics.com/v2";
 pub const KEY_PAGE: &str = "https://portal.speechmatics.com/";
 
 /// What the service is asked to do with a recording.
