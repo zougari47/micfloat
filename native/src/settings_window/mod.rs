@@ -39,6 +39,18 @@ const MIN_SIZE: Size = Size::new(560.0, 380.0);
 const SIDEBAR_WIDTH: f32 = 196.0;
 /// No text field has this id, so focusing it takes the keyboard from all.
 const NO_FIELD: &str = "no field";
+/// The part of the window that scrolls when a page is too long for it.
+const PAGE: &str = "page";
+
+/// How far down a page its control is, from 0 at the top to 1 at the
+/// bottom, going by its place among the controls. The page scrolls this
+/// far, so that the control the keyboard reaches can be seen.
+fn way_down(control: usize, controls: usize) -> f32 {
+    match controls {
+        0 | 1 => 0.0,
+        _ => control.min(controls - 1) as f32 / (controls - 1) as f32,
+    }
+}
 
 #[derive(Debug, Clone)]
 pub enum Message {
@@ -281,7 +293,7 @@ impl State {
                     self.focus = Some(pages::ALL.len() + self.page().before_fields + field);
                 }
                 self.move_focus(forward);
-                return self.focus_field();
+                return Task::batch([self.focus_field(), self.show_focused()]);
             }
             // The ring is for the keyboard. A text field shows its own.
             Message::Click => self.focus = None,
@@ -408,6 +420,22 @@ impl State {
         operation::focus(field.copied().unwrap_or(NO_FIELD))
     }
 
+    /// Scrolls a long page to the control that the focus is on.
+    fn show_focused(&self) -> Task<Message> {
+        let Some(control) = self
+            .focus
+            .and_then(|focus| focus.checked_sub(pages::ALL.len()))
+        else {
+            return Task::none();
+        };
+        let controls = (self.page().controls)(&self.context()).len();
+        let offset = scrollable::RelativeOffset {
+            x: 0.0,
+            y: way_down(control, controls),
+        };
+        operation::snap_to(PAGE, offset)
+    }
+
     fn press_focused(&mut self) -> Task<Message> {
         let Some(focus) = self.focus else {
             return Task::none();
@@ -518,10 +546,28 @@ impl State {
         row![
             line,
             scrollable(container(content).padding([23, 36]).center_x(Length::Fill))
+                .id(PAGE)
                 .width(Length::Fill)
                 .height(Length::Fill)
                 .style(move |theme: &Theme, status| look.scrollbar(theme, status)),
         ]
         .into()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_long_page_scrolls_from_its_first_control_to_its_last() {
+        assert_eq!(way_down(0, 25), 0.0);
+        assert_eq!(way_down(24, 25), 1.0);
+        assert_eq!(way_down(12, 25), 0.5);
+        // A control that has just left the page counts as the last one.
+        assert_eq!(way_down(30, 25), 1.0);
+        // Nothing to scroll to on a page with one control or none.
+        assert_eq!(way_down(0, 1), 0.0);
+        assert_eq!(way_down(0, 0), 0.0);
     }
 }
