@@ -8,6 +8,7 @@
 //! with its `size`, and each large file with its SHA-256 as `lfs.oid`. A small
 //! text file has no `lfs` there: download it and hash it.
 
+use super::languages::ENGLISH;
 use super::{DEFAULT, Kind, Model, RemoteFile};
 
 /// In the order of the Models page.
@@ -21,7 +22,8 @@ pub const ALL: &[Model] = &[
         name: "Moonshine base",
         author: "Moonshine AI (Useful Sensors)",
         licence: "MIT",
-        description: "Fast and light. English. The one to start with.",
+        languages: ENGLISH,
+        description: "Fast and light. The one to start with.",
         source: "https://huggingface.co/csukuangfj2/sherpa-onnx-moonshine-base-en-quantized-2026-02-27",
         kind: Kind::Moonshine,
         files: &[
@@ -60,7 +62,8 @@ pub const ALL: &[Model] = &[
         name: "Parakeet TDT 0.6B v2",
         author: "NVIDIA",
         licence: "CC-BY-4.0",
-        description: "More accurate. English. Needs more memory and time.",
+        languages: ENGLISH,
+        description: "More accurate. Needs more memory and time.",
         source: "https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8",
         kind: Kind::Parakeet,
         files: &[

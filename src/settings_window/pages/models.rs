@@ -138,10 +138,11 @@ fn card(context: &Context, index: usize, model: &Model, in_use: bool, control: &
         title = title.push(widgets::badge(look, words));
     }
     let facts = format!(
-        "{} \u{b7} {} \u{b7} {}",
+        "{} \u{b7} {} \u{b7} {} \u{b7} {}",
+        model.languages_shown(),
+        megabytes(model.size()),
         model.author,
-        model.licence,
-        megabytes(model.size())
+        model.licence
     );
     let source = widgets::link(
         look,

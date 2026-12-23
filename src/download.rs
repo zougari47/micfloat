@@ -462,6 +462,7 @@ mod tests {
             name: "Test",
             author: "Nobody",
             licence: "MIT",
+            languages: crate::models::languages::ENGLISH,
             description: "For tests.",
             source: "https://example.org",
             kind: crate::models::Kind::Moonshine,

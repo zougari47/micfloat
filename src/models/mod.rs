@@ -4,6 +4,7 @@
 //! The list itself is in `catalogue`: to add a model, add one entry there.
 
 mod catalogue;
+pub mod languages;
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -39,7 +40,9 @@ pub struct Model {
     pub name: &'static str,
     pub author: &'static str,
     pub licence: &'static str,
-    /// One line that helps to choose.
+    /// The languages it writes, by their codes in `languages`.
+    pub languages: &'static [&'static str],
+    /// One line that helps to choose. The card says the languages itself.
     pub description: &'static str,
     /// A page about the files, for the user to read.
     pub source: &'static str,
@@ -68,6 +71,20 @@ pub fn find(id: &str) -> Option<&'static Model> {
 pub const UNFINISHED: &str = ".partial";
 
 impl Model {
+    /// Its languages in a few words: the names of up to three, or else how
+    /// many there are.
+    pub fn languages_shown(&self) -> String {
+        if self.languages.len() > 3 {
+            return format!("{} languages", self.languages.len());
+        }
+        let names: Vec<&str> = self
+            .languages
+            .iter()
+            .map(|code| languages::name(code).unwrap_or(code))
+            .collect();
+        names.join(", ")
+    }
+
     /// The bytes of all its files.
     pub fn size(&self) -> u64 {
         self.files.iter().map(|file| file.size).sum()
@@ -169,6 +186,7 @@ mod tests {
         name: "Small",
         author: "Nobody",
         licence: "MIT",
+        languages: languages::ENGLISH,
         description: "For tests.",
         source: "https://example.org/small",
         kind: Kind::Moonshine,
@@ -200,6 +218,11 @@ mod tests {
             let plain = |letter: char| letter.is_ascii_alphanumeric() || "-.".contains(letter);
             assert!(model.id.chars().all(plain) && !model.id.starts_with('.'));
             assert!(model.source.starts_with("https://"));
+            assert!(!model.languages.is_empty());
+            for (index, code) in model.languages.iter().enumerate() {
+                assert!(languages::name(code).is_some(), "{code}");
+                assert!(!model.languages[..index].contains(code), "{code}");
+            }
             assert!(!model.files.is_empty());
             for (index, file) in model.files.iter().enumerate() {
                 assert!(
@@ -303,6 +326,21 @@ mod tests {
         assert_eq!(left.len(), 1);
         assert_eq!(disk_use(&models), 0);
         fs::remove_dir_all(&models).unwrap();
+    }
+
+    #[test]
+    fn a_card_names_a_few_languages_and_counts_many() {
+        assert_eq!(SMALL.languages_shown(), "English");
+        let two = Model {
+            languages: &["fr", "ar"],
+            ..SMALL
+        };
+        assert_eq!(two.languages_shown(), "French, Arabic");
+        let many = Model {
+            languages: &["fr", "ar", "en", "de"],
+            ..SMALL
+        };
+        assert_eq!(many.languages_shown(), "4 languages");
     }
 
     #[test]
