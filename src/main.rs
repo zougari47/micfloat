@@ -9,6 +9,7 @@ mod models;
 mod online;
 mod pieces;
 mod pill_look;
+mod pill_motion;
 mod session;
 mod settings;
 mod settings_window;
