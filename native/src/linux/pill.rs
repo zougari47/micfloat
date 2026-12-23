@@ -5,29 +5,19 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use iced::futures::channel::mpsc::UnboundedReceiver;
-use iced::widget::canvas::{self, Canvas, Frame, Path, Stroke, Text};
-use iced::{
-    Color, Element, Event, Length, Pixels, Point, Rectangle, Renderer, Size, Task, Theme,
-    alignment, mouse, window,
-};
+use iced::widget::canvas::{self, Canvas, Frame};
+use iced::{Color, Element, Event, Length, Rectangle, Renderer, Task, Theme, mouse, window};
 use iced_layershell::actions::LayerShellCustomActionWithId;
 use iced_layershell::reexport::{Anchor, KeyboardInteractivity, Layer};
 use iced_layershell::settings::{LayerShellSettings, Settings};
 
 use super::color_scheme;
-use crate::meter::{BARS, Bars, Level, Motion};
+use crate::meter::{Bars, Level, Motion};
+use crate::pill_look::{self, Content, Look, Pointer};
+use crate::settings::{self, PillColor, PillPosition};
 use crate::timing;
 
-const WIDTH: f32 = 160.0;
-const HEIGHT: f32 = 44.0;
-const BOTTOM_MARGIN: i32 = 24;
 const FRAME: Duration = Duration::from_millis(33);
-
-const BAR_WIDTH: f32 = 3.0;
-const BAR_STEP: f32 = 7.0;
-const BAR_MAX_HEIGHT: f32 = 26.0;
-/// The part of the pill, on the right, that cancels when clicked.
-const CANCEL_WIDTH: f32 = 26.0;
 
 /// What the pill is told to show.
 #[derive(Debug, Clone)]
@@ -40,20 +30,24 @@ pub enum Update {
     Close,
 }
 
-/// Shows the pill until it is told to close or the user cancels.
-/// Returns true if the user cancelled. `on_finish` is called when the user
-/// clicks the bars. Must run on the main thread.
+/// Shows the pill, looking as the user chose, until it is told to close or
+/// the user cancels. Returns true if the user cancelled. `on_finish` is
+/// called when the user clicks the bars. Must run on the main thread.
 pub fn run(
     updates: UnboundedReceiver<Update>,
     level: Arc<Level>,
+    chosen: settings::Pill,
     on_finish: impl Fn() + 'static,
 ) -> Result<bool, iced_layershell::Error> {
     iced_layershell::disable_clipboard();
 
-    let palette = if color_scheme::is_dark() {
-        Palette::DARK
-    } else {
-        Palette::LIGHT
+    // Only Auto has to know what the desktop looks like.
+    let dark = chosen.color == PillColor::Auto && color_scheme::is_dark();
+    let look = Look::new(chosen, dark);
+    let size = look.size();
+    let (anchor, margin) = match chosen.position {
+        PillPosition::Bottom => (Anchor::Bottom, (0, 0, pill_look::MARGIN, 0)),
+        PillPosition::Top => (Anchor::Top, (pill_look::MARGIN, 0, 0, 0)),
     };
     let cancelled = Arc::new(Mutex::new(false));
     let updates = Mutex::new(Some(updates));
@@ -65,7 +59,7 @@ pub fn run(
             let pill = Pill {
                 view: View::Starting,
                 level: level.clone(),
-                palette,
+                look,
                 cancelled: cancelled.clone(),
                 on_finish: on_finish.clone(),
             };
@@ -83,12 +77,12 @@ pub fn run(
         })
         .settings(Settings {
             layer_settings: LayerShellSettings {
-                anchor: Anchor::Bottom,
+                anchor,
                 layer: Layer::Overlay,
                 // Reserve no space, but stay above panels that do.
                 exclusive_zone: 0,
-                size: Some((WIDTH as u32, HEIGHT as u32)),
-                margin: (0, 0, BOTTOM_MARGIN, 0),
+                size: Some((size.width as u32, size.height as u32)),
+                margin,
                 keyboard_interactivity: KeyboardInteractivity::None,
                 ..Default::default()
             },
@@ -128,7 +122,7 @@ enum View {
 struct Pill {
     view: View,
     level: Arc<Level>,
-    palette: Palette,
+    look: Look,
     cancelled: Arc<Mutex<bool>>,
     on_finish: Rc<dyn Fn()>,
 }
@@ -166,56 +160,12 @@ impl Pill {
 
     fn target(&self, bounds: Rectangle, cursor: mouse::Cursor) -> Option<Target> {
         let position = cursor.position_in(bounds)?;
-        if position.x >= bounds.width - CANCEL_WIDTH {
+        if self.look.is_on_cancel(position.x, bounds.size()) {
             Some(Target::Cancel)
         } else {
             // The bars do nothing once the recording is over.
             matches!(self.view, View::Starting | View::Listening).then_some(Target::Finish)
         }
-    }
-
-    fn draw_bars(&self, frame: &mut Frame, bars: &Bars) {
-        let middle = frame.height() / 2.0;
-        let width = (BARS - 1) as f32 * BAR_STEP + BAR_WIDTH;
-        let left = (frame.width() - width) / 2.0;
-        // Full ink tells the user that the mic is really live.
-        let colour = match self.view {
-            View::Starting => self.palette.muted,
-            _ => self.palette.ink,
-        };
-        for (i, height) in bars.heights().iter().enumerate() {
-            let height = (height * BAR_MAX_HEIGHT).max(BAR_WIDTH);
-            let bar = Path::rounded_rectangle(
-                Point::new(left + i as f32 * BAR_STEP, middle - height / 2.0),
-                Size::new(BAR_WIDTH, height),
-                (BAR_WIDTH / 2.0).into(),
-            );
-            frame.fill(&bar, colour);
-        }
-    }
-
-    fn draw_cancel(&self, frame: &mut Frame, hovered: bool) {
-        let centre = Point::new(
-            frame.width() - CANCEL_WIDTH / 2.0 - 4.0,
-            frame.height() / 2.0,
-        );
-        let mut colour = self.palette.muted;
-        if hovered {
-            frame.fill(&Path::circle(centre, 9.0), self.palette.hover);
-            colour = self.palette.error;
-        }
-        let arm = 3.5;
-        let cross = Path::new(|path| {
-            path.move_to(Point::new(centre.x - arm, centre.y - arm));
-            path.line_to(Point::new(centre.x + arm, centre.y + arm));
-            path.move_to(Point::new(centre.x + arm, centre.y - arm));
-            path.line_to(Point::new(centre.x - arm, centre.y + arm));
-        });
-        let stroke = Stroke::default()
-            .with_width(1.5)
-            .with_color(colour)
-            .with_line_cap(canvas::LineCap::Round);
-        frame.stroke(&cross, stroke);
     }
 }
 
@@ -289,53 +239,25 @@ impl canvas::Program<Message> for Pill {
         cursor: mouse::Cursor,
     ) -> Vec<canvas::Geometry> {
         let mut frame = Frame::new(renderer, bounds.size());
-
-        let outline = 2.0;
-        let shape = Path::rounded_rectangle(
-            Point::new(outline / 2.0, outline / 2.0),
-            Size::new(bounds.width - outline, bounds.height - outline),
-            ((bounds.height - outline) / 2.0).into(),
-        );
-        frame.fill(&shape, self.palette.background);
-        let stroke = Stroke::default()
-            .with_width(outline)
-            .with_color(self.palette.outline);
-        frame.stroke(&shape, stroke);
-
-        let target = self.target(bounds, cursor);
-        if target == Some(Target::Finish) {
-            let inset = 5.0;
-            let height = bounds.height - 2.0 * inset;
-            let area = Path::rounded_rectangle(
-                Point::new(inset, inset),
-                Size::new(bounds.width - 2.0 * inset, height),
-                (height / 2.0).into(),
-            );
-            frame.fill(&area, self.palette.hover);
-        }
-
-        let words = match self.view {
-            View::Notice(notice) => Some((notice, self.palette.ink)),
-            View::Failed(reason) => Some((reason, self.palette.error)),
-            _ => None,
+        let content = match self.view {
+            View::Notice(notice) => Content::Notice(notice),
+            View::Failed(reason) => Content::Failed(reason),
+            View::Starting => Content::Bars {
+                bars: &animation.bars,
+                live: false,
+            },
+            View::Listening | View::Transcribing => Content::Bars {
+                bars: &animation.bars,
+                live: true,
+            },
         };
-        if let Some((words, color)) = words {
-            frame.fill_text(Text {
-                content: words.into(),
-                position: frame.center(),
-                color,
-                size: Pixels(13.0),
-                align_x: alignment::Horizontal::Center.into(),
-                align_y: alignment::Vertical::Center,
-                ..Text::default()
-            });
-        } else {
-            self.draw_bars(&mut frame, &animation.bars);
-        }
-        if cursor.is_over(bounds) {
-            self.draw_cancel(&mut frame, target == Some(Target::Cancel));
-        }
-
+        let pointer = match self.target(bounds, cursor) {
+            Some(Target::Finish) => Pointer::OnBars,
+            Some(Target::Cancel) => Pointer::OnCancel,
+            None if cursor.is_over(bounds) => Pointer::Over,
+            None => Pointer::Away,
+        };
+        self.look.draw(&mut frame, bounds.size(), content, pointer);
         vec![frame.into_geometry()]
     }
 
@@ -351,34 +273,4 @@ impl canvas::Program<Message> for Pill {
             mouse::Interaction::default()
         }
     }
-}
-
-#[derive(Clone, Copy)]
-struct Palette {
-    background: Color,
-    outline: Color,
-    ink: Color,
-    muted: Color,
-    hover: Color,
-    error: Color,
-}
-
-impl Palette {
-    const LIGHT: Self = Self {
-        background: Color::from_rgb8(0xfb, 0xf5, 0xe6),
-        outline: Color::from_rgb8(0x2b, 0x27, 0x22),
-        ink: Color::from_rgb8(0x2b, 0x27, 0x22),
-        muted: Color::from_rgb8(0x8a, 0x82, 0x75),
-        hover: Color::from_rgb8(0xea, 0xe1, 0xcc),
-        error: Color::from_rgb8(0xc0, 0x2b, 0x2b),
-    };
-
-    const DARK: Self = Self {
-        background: Color::from_rgb8(0x24, 0x22, 0x20),
-        outline: Color::from_rgb8(0x5a, 0x54, 0x4b),
-        ink: Color::from_rgb8(0xfb, 0xf5, 0xe6),
-        muted: Color::from_rgb8(0x9c, 0x94, 0x86),
-        hover: Color::from_rgb8(0x3a, 0x36, 0x32),
-        error: Color::from_rgb8(0xff, 0x7b, 0x72),
-    };
 }

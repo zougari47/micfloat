@@ -5,6 +5,7 @@ mod listen;
 mod meter;
 mod models;
 mod pieces;
+mod pill_look;
 mod session;
 mod settings;
 mod settings_window;
@@ -82,10 +83,11 @@ fn dictate() -> Result<i32, String> {
 
     let level = Arc::new(Level::default());
     let (updates, pill_updates) = iced::futures::channel::mpsc::unbounded();
+    let settings = Settings::load();
+    let look = settings.pill;
     let session = {
-        let settings = Settings::load();
         let Some(model) = model(&settings)? else {
-            return ask_for_model(updates, pill_updates, level);
+            return ask_for_model(updates, pill_updates, level, look);
         };
         let level = level.clone();
         let events = events.clone();
@@ -96,7 +98,8 @@ fn dictate() -> Result<i32, String> {
     let on_finish = move || {
         let _ = finish.send(Event::Finish);
     };
-    let cancelled = pill::run(pill_updates, level, on_finish).map_err(|error| error.to_string())?;
+    let cancelled =
+        pill::run(pill_updates, level, look, on_finish).map_err(|error| error.to_string())?;
     if cancelled {
         keyboard::settle();
         return Ok(0);
@@ -177,11 +180,12 @@ fn ask_for_model(
     updates: UnboundedSender<Update>,
     pill_updates: UnboundedReceiver<Update>,
     level: Arc<Level>,
+    look: settings::Pill,
 ) -> Result<i32, String> {
     if let Err(error) = linux::open_settings("models") {
         eprintln!("micfloat-native: could not open the Settings: {error}");
     }
     std::thread::spawn(move || session::ask_for_model(updates));
-    pill::run(pill_updates, level, || {}).map_err(|error| error.to_string())?;
+    pill::run(pill_updates, level, look, || {}).map_err(|error| error.to_string())?;
     Err(NO_MODEL.into())
 }

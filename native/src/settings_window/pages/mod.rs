@@ -4,6 +4,7 @@
 mod about;
 mod general;
 mod models;
+mod pill;
 mod words;
 
 use iced::Element;
@@ -36,7 +37,13 @@ pub struct Context<'a> {
 }
 
 /// In the order of the sidebar.
-pub const ALL: &[Page] = &[general::PAGE, models::PAGE, words::PAGE, about::PAGE];
+pub const ALL: &[Page] = &[
+    general::PAGE,
+    models::PAGE,
+    words::PAGE,
+    pill::PAGE,
+    about::PAGE,
+];
 
 /// The place in `ALL` of the page with this name, in small or big letters.
 pub fn find(name: &str) -> Option<usize> {
@@ -53,6 +60,7 @@ mod tests {
         assert_eq!(find("models"), Some(1));
         assert_eq!(find("Models"), Some(1));
         assert_eq!(find("my words"), Some(2));
+        assert_eq!(find("pill"), Some(3));
         assert_eq!(find("about"), Some(ALL.len() - 1));
         assert_eq!(find(""), None);
         assert_eq!(find("model"), None);

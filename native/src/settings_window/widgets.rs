@@ -1,5 +1,7 @@
 //! The parts that pages are built from.
 
+use std::cell::Cell;
+
 use iced::widget::canvas::{self, Canvas, Frame, Path, Stroke};
 use iced::widget::{Space, button, column, container, progress_bar, row, text, text_input};
 use iced::{Color, Element, Length, Point, Rectangle, Renderer, Size, Theme, mouse};
@@ -10,6 +12,40 @@ use super::switch::Switch;
 use crate::settings::Settings;
 
 type Part = Element<'static, Message>;
+
+/// A drawing that is kept until what it shows changes. Without it, every
+/// frame of a moving thing elsewhere in the window would have the drawing
+/// painted again.
+pub struct Kept<Shown> {
+    drawing: canvas::Cache,
+    shown: Cell<Option<Shown>>,
+}
+
+impl<Shown> Default for Kept<Shown> {
+    fn default() -> Self {
+        Self {
+            drawing: canvas::Cache::new(),
+            shown: Cell::new(None),
+        }
+    }
+}
+
+impl<Shown: Copy + PartialEq> Kept<Shown> {
+    /// The drawing of `shown`, which `paint` makes if it is not there yet.
+    pub fn draw(
+        &self,
+        renderer: &Renderer,
+        size: Size,
+        shown: Shown,
+        paint: impl FnOnce(&mut Frame),
+    ) -> canvas::Geometry {
+        if self.shown.get() != Some(shown) {
+            self.drawing.clear();
+            self.shown.set(Some(shown));
+        }
+        self.drawing.draw(renderer, size, paint)
+    }
+}
 
 /// A page is a column of cards, each with an optional heading.
 pub fn page(parts: Vec<Part>) -> Part {
@@ -176,17 +212,25 @@ const REMOVE: f32 = 28.0;
 struct Cross(Look);
 
 impl canvas::Program<Message> for Cross {
-    type State = ();
+    type State = Kept<(Look, bool)>;
 
     fn draw(
         &self,
-        _state: &(),
+        kept: &Self::State,
         renderer: &Renderer,
         _theme: &Theme,
         bounds: Rectangle,
         cursor: mouse::Cursor,
     ) -> Vec<canvas::Geometry> {
-        let mut frame = Frame::new(renderer, bounds.size());
+        // The cross fills the button, so this is the button's hover too.
+        let hovered = cursor.is_over(bounds);
+        let paint = |frame: &mut Frame| self.paint(frame, hovered);
+        vec![kept.draw(renderer, bounds.size(), (self.0, hovered), paint)]
+    }
+}
+
+impl Cross {
+    fn paint(&self, frame: &mut Frame, hovered: bool) {
         let centre = frame.center();
         let arm = 4.0;
         let cross = Path::new(|path| {
@@ -195,8 +239,7 @@ impl canvas::Program<Message> for Cross {
             path.move_to(Point::new(centre.x + arm, centre.y - arm));
             path.line_to(Point::new(centre.x - arm, centre.y + arm));
         });
-        // The cross fills the button, so this is the button's hover too.
-        let colour = if cursor.is_over(bounds) {
+        let colour = if hovered {
             self.0.error
         } else {
             self.0.muted
@@ -206,9 +249,48 @@ impl canvas::Program<Message> for Cross {
             .with_color(colour)
             .with_line_cap(canvas::LineCap::Round);
         frame.stroke(&cross, stroke);
-        vec![frame.into_geometry()]
     }
 }
+
+/// One of a few things to choose from.
+pub struct Choice {
+    pub label: &'static str,
+    pub chosen: bool,
+    /// Draws the keyboard's ring.
+    pub focused: bool,
+    pub message: Message,
+}
+
+/// A few choices side by side, of which one is chosen. Narrower when there
+/// is little room.
+pub fn segmented(look: Look, choices: Vec<Choice>) -> Part {
+    let width = SEGMENT_WIDTH * choices.len() as f32;
+    let mut parts = row![].spacing(2);
+    for choice in choices {
+        let Choice {
+            chosen, focused, ..
+        } = choice;
+        let label = text(choice.label)
+            .size(13)
+            .font(if chosen { look.medium() } else { look.font })
+            .width(Length::Fill)
+            .center();
+        parts = parts.push(
+            button(label)
+                .width(Length::Fill)
+                .padding([5, 4])
+                .on_press(choice.message)
+                .style(move |_, status| look.segment(chosen, focused, status)),
+        );
+    }
+    container(parts)
+        .padding(3)
+        .max_width(width)
+        .style(move |_| look.segments())
+        .into()
+}
+
+const SEGMENT_WIDTH: f32 = 78.0;
 
 /// A small label that tells the state of something.
 pub fn badge(look: Look, words: &'static str) -> Part {
@@ -240,17 +322,23 @@ const MARK_BARS: [f32; 5] = [4.0, 8.0, 11.0, 6.0, 3.0];
 struct Mark(Look);
 
 impl canvas::Program<Message> for Mark {
-    type State = ();
+    type State = Kept<Look>;
 
     fn draw(
         &self,
-        _state: &(),
+        kept: &Self::State,
         renderer: &Renderer,
         _theme: &Theme,
         bounds: Rectangle,
         _cursor: mouse::Cursor,
     ) -> Vec<canvas::Geometry> {
-        let mut frame = Frame::new(renderer, bounds.size());
+        let paint = |frame: &mut Frame| self.paint(frame);
+        vec![kept.draw(renderer, bounds.size(), self.0, paint)]
+    }
+}
+
+impl Mark {
+    fn paint(&self, frame: &mut Frame) {
         let pill = Path::rounded_rectangle(Point::ORIGIN, MARK, (MARK.height / 2.0).into());
         frame.fill(&pill, self.0.ink);
         let (width, step) = (2.0, 4.0);
@@ -263,6 +351,5 @@ impl canvas::Program<Message> for Mark {
             );
             frame.fill(&bar, self.0.window);
         }
-        vec![frame.into_geometry()]
     }
 }

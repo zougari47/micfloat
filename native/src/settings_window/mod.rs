@@ -4,6 +4,7 @@
 mod library;
 mod look;
 mod pages;
+mod pill_preview;
 mod switch;
 mod widgets;
 mod word_list;
@@ -19,7 +20,7 @@ use iced::{Element, Event, Length, Size, Subscription, Task, Theme, event, mouse
 use crate::download;
 use crate::linux::instance::{self, Claim};
 use crate::linux::{self, APP_ID, color_scheme};
-use crate::settings::Settings;
+use crate::settings::{self, PillColor, PillPosition, PillSize, Settings};
 use library::{Action, Library};
 use look::Look;
 use pages::{Context, Page};
@@ -41,6 +42,8 @@ pub enum Message {
     Model(usize, Action),
     /// News from a download: the model, which of its downloads, and what.
     Download(usize, u32, download::Event),
+    /// A click on a choice of the Pill page.
+    Pill(PillChoice),
     /// Something typed or pressed on the My words page.
     Words(word_list::Action),
     Key(keyboard::Event),
@@ -53,6 +56,23 @@ pub enum Message {
     Launched(String),
     /// The desktop went dark or light.
     Dark(bool),
+}
+
+#[derive(Debug, Clone, Copy)]
+pub enum PillChoice {
+    Color(PillColor),
+    Size(PillSize),
+    Position(PillPosition),
+}
+
+impl PillChoice {
+    fn apply(self, pill: &mut settings::Pill) {
+        match self {
+            Self::Color(color) => pill.color = color,
+            Self::Size(size) => pill.size = size,
+            Self::Position(position) => pill.position = position,
+        }
+    }
 }
 
 /// Shows the window until the user closes it, first on the named page if
@@ -184,6 +204,11 @@ impl State {
                 if self.library.hear(index, run, event, &mut self.settings) {
                     self.save();
                 }
+            }
+            Message::Pill(choice) => {
+                self.focus = None;
+                choice.apply(&mut self.settings.pill);
+                self.save();
             }
             Message::Words(action) => {
                 self.focus = None;

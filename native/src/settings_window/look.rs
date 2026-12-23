@@ -18,8 +18,10 @@ const CARD_RADIUS: f32 = 14.0;
 pub const ROW_RADIUS: f32 = 9.0;
 const BUTTON_RADIUS: f32 = 8.0;
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Look {
+    /// Whether the desktop is dark.
+    pub dark: bool,
     pub font: Font,
     /// Behind the open page.
     pub window: Color,
@@ -46,6 +48,9 @@ pub struct Look {
     pub badge: Color,
     /// Behind selected text in a text field.
     pub selection: Color,
+    /// A piece of desktop behind the preview of the pill: a middle tone, on
+    /// which light and dark pills both stand out.
+    pub desktop: Color,
     pub switch_on: Color,
     pub switch_off: Color,
     pub knob_on: Color,
@@ -65,6 +70,7 @@ impl Look {
     pub fn new(dark: bool, font: Font) -> Self {
         if dark {
             Self {
+                dark,
                 font,
                 window: Color::from_rgb8(0x1f, 0x1d, 0x1b),
                 sidebar: Color::from_rgb8(0x19, 0x18, 0x16),
@@ -81,6 +87,7 @@ impl Look {
                 main_hover: Color::from_rgb8(0xd9, 0xd2, 0xc2),
                 badge: Color::from_rgb8(0x45, 0x40, 0x3a),
                 selection: Color::from_rgb8(0x5e, 0x4b, 0x33),
+                desktop: Color::from_rgb8(0x4d, 0x49, 0x43),
                 switch_on: Color::from_rgb8(0xf4, 0xee, 0xdf),
                 switch_off: Color::from_rgb8(0x4a, 0x45, 0x3f),
                 knob_on: Color::from_rgb8(0x24, 0x22, 0x20),
@@ -88,6 +95,7 @@ impl Look {
             }
         } else {
             Self {
+                dark,
                 font,
                 window: Color::from_rgb8(0xfb, 0xf5, 0xe6),
                 sidebar: Color::from_rgb8(0xf4, 0xec, 0xd9),
@@ -104,6 +112,7 @@ impl Look {
                 main_hover: Color::from_rgb8(0x4a, 0x44, 0x3c),
                 badge: Color::from_rgb8(0xe0, 0xd8, 0xc7),
                 selection: Color::from_rgb8(0xf0, 0xd9, 0xb5),
+                desktop: Color::from_rgb8(0xcd, 0xc5, 0xb5),
                 switch_on: Color::from_rgb8(0x2b, 0x27, 0x22),
                 switch_off: Color::from_rgb8(0xcf, 0xc3, 0xa9),
                 knob_on: Color::from_rgb8(0xff, 0xfd, 0xf7),
@@ -271,6 +280,52 @@ impl Look {
             placeholder: self.faint,
             value: self.ink,
             selection: self.selection,
+        }
+    }
+
+    /// A colour sample with its name under it.
+    pub fn sample(&self, chosen: bool, status: button::Status) -> button::Style {
+        let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
+        button::Style {
+            text_color: if chosen || hovered { self.ink } else { self.muted },
+            ..button::Style::default()
+        }
+    }
+
+    /// The box around a few choices that sit side by side.
+    pub fn segments(&self) -> container::Style {
+        container::Style {
+            background: Some(self.window.into()),
+            border: Border {
+                color: self.line,
+                width: 1.0,
+                radius: (BUTTON_RADIUS + 2.0).into(),
+            },
+            snap: true,
+            ..container::Style::default()
+        }
+    }
+
+    /// One of the choices in such a box.
+    pub fn segment(&self, chosen: bool, focused: bool, status: button::Status) -> button::Style {
+        let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
+        let background = if chosen {
+            Some(self.badge.into())
+        } else if hovered {
+            Some(self.row_hover.into())
+        } else {
+            None
+        };
+        button::Style {
+            background,
+            text_color: if chosen || hovered { self.ink } else { self.muted },
+            border: Border {
+                color: if focused { self.focus } else { Color::TRANSPARENT },
+                width: 2.0,
+                radius: (BUTTON_RADIUS - 1.0).into(),
+            },
+            snap: true,
+            ..button::Style::default()
         }
     }
 

@@ -4,24 +4,68 @@ use std::fs::{self, File};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
+use toml::{Table, Value};
 
 use crate::words::Pair;
 
 const HEADER: &str = "# MicFloat settings. The Settings window writes this file.\n";
 
 /// A missing key gets its default and an unknown key is ignored, so files
-/// from older and newer versions both load.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
+/// from older and newer versions both load. So does a file with a value that
+/// makes no sense: that key alone gets its default.
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Settings {
     /// Paste the text into the focused app. If false it is only copied.
     pub paste_automatically: bool,
     /// The id of the speech model to use, from the catalogue in `models`.
     pub model: String,
+    pub pill: Pill,
     /// The user's own words, see `words`. Last, because TOML wants lists of
     /// tables after the plain keys.
     pub words: Vec<Pair>,
+}
+
+/// How the pill looks and where it is. A running pill keeps its look: these
+/// are read when a dictation starts.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize)]
+pub struct Pill {
+    pub color: PillColor,
+    pub size: PillSize,
+    pub position: PillPosition,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PillColor {
+    /// Cream on a light desktop and graphite on a dark one.
+    #[default]
+    Auto,
+    Cream,
+    Graphite,
+    Ocean,
+    Forest,
+    Rose,
+    Lavender,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PillSize {
+    Small,
+    #[default]
+    Medium,
+    Large,
+}
+
+/// The edge of the screen that the pill is in the middle of.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PillPosition {
+    #[default]
+    Bottom,
+    Top,
 }
 
 impl Default for Settings {
@@ -29,6 +73,7 @@ impl Default for Settings {
         Self {
             paste_automatically: true,
             model: crate::models::DEFAULT.into(),
+            pill: Pill::default(),
             words: Vec::new(),
         }
     }
@@ -57,7 +102,8 @@ impl Settings {
         };
         let parsed = String::from_utf8(bytes)
             .map_err(|error| error.to_string())
-            .and_then(|text| toml::from_str(&text).map_err(|error| error.to_string()));
+            .and_then(|text| text.parse::<Table>().map_err(|error| error.to_string()))
+            .map(|table| Self::from_table(&table));
         parsed.unwrap_or_else(|error| {
             // Keep the file, so that the next save does not destroy it.
             let aside = with_suffix(path, "broken");
@@ -71,6 +117,23 @@ impl Settings {
             );
             Self::default()
         })
+    }
+
+    fn from_table(table: &Table) -> Self {
+        let default = Self::default();
+        let pill = key(table, "pill").unwrap_or_else(Table::new);
+        let words = key(table, "words").unwrap_or_else(Vec::<Value>::new);
+        Self {
+            paste_automatically: key(table, "paste_automatically")
+                .unwrap_or(default.paste_automatically),
+            model: key(table, "model").unwrap_or(default.model),
+            pill: Pill {
+                color: key(&pill, "color").unwrap_or_default(),
+                size: key(&pill, "size").unwrap_or_default(),
+                position: key(&pill, "position").unwrap_or_default(),
+            },
+            words: words.into_iter().filter_map(usable("words")).collect(),
+        }
     }
 
     /// Writes a new file next to the old one and renames it, so that a reader
@@ -91,6 +154,25 @@ impl Settings {
             let _ = fs::remove_file(&temporary);
         }
         saved
+    }
+}
+
+/// The value of a key, if the key is there and its value can be used.
+fn key<T: DeserializeOwned>(table: &Table, name: &str) -> Option<T> {
+    usable(name)(table.get(name)?.clone())
+}
+
+/// Turns a value into what the program wants, or tells that it cannot. One
+/// wrong value must not cost the user all the other settings.
+fn usable<T: DeserializeOwned>(name: &str) -> impl Fn(Value) -> Option<T> {
+    move |value| match value.try_into() {
+        Ok(value) => Some(value),
+        Err(error) => {
+            let error = error.to_string();
+            let reason = error.lines().next().unwrap_or_default();
+            eprintln!("micfloat-native: ignoring `{name}` in the settings: {reason}");
+            None
+        }
     }
 }
 
@@ -143,6 +225,7 @@ mod tests {
         assert_eq!(settings, Settings::default());
         assert!(settings.paste_automatically);
         assert_eq!(settings.model, "moonshine-base-en");
+        assert_eq!(settings.pill, Pill::default());
         assert!(settings.words.is_empty());
         assert!(names(&dir).is_empty());
         fs::remove_dir_all(&dir).unwrap();
@@ -174,9 +257,8 @@ mod tests {
 
     #[test]
     fn a_broken_file_gives_the_defaults_and_is_kept_aside() {
-        let broken: [(&str, &[u8]); 3] = [
+        let broken: [(&str, &[u8]); 2] = [
             ("syntax", b"paste_automatically = = false"),
-            ("type", b"paste_automatically = \"no\"\n"),
             ("not-text", &[0xff, 0xfe, 0x00]),
         ];
         for (name, text) in broken {
@@ -191,6 +273,63 @@ mod tests {
     }
 
     #[test]
+    fn a_wrong_value_costs_only_its_own_key() {
+        let dir = dir("wrong-values");
+        let path = dir.join("settings.toml");
+        let text = "paste_automatically = \"no\"\nmodel = \"parakeet-tdt-0.6b-v2-en\"\n\n\
+                    [pill]\ncolor = \"neon\"\nsize = \"large\"\nposition = 3\n\n\
+                    [[words]]\nheard = \"tory\"\nwrite = \"Tauri\"\n\n\
+                    [[words]]\nheard = 7\n\n\
+                    [[words]]\nheard = \"um\"\nwrite = \"\"\n";
+        fs::write(&path, text).unwrap();
+        let settings = Settings::load_from(&path);
+        assert!(settings.paste_automatically);
+        assert_eq!(settings.model, "parakeet-tdt-0.6b-v2-en");
+        let pill = Pill {
+            size: PillSize::Large,
+            ..Pill::default()
+        };
+        assert_eq!(settings.pill, pill);
+        assert_eq!(settings.words, [pair("tory", "Tauri"), pair("um", "")]);
+        // The file is not counted as broken.
+        assert_eq!(names(&dir), ["settings.toml"]);
+
+        for text in ["pill = \"round\"\nwords = 3\n", "[[pill]]\n\n[words]\n"] {
+            fs::write(&path, format!("paste_automatically = false\n{text}")).unwrap();
+            let settings = Settings::load_from(&path);
+            assert!(!settings.paste_automatically);
+            assert_eq!(settings.pill, Pill::default());
+            assert!(settings.words.is_empty());
+        }
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn the_pill_is_saved_in_words() {
+        let dir = dir("pill");
+        let path = dir.join("settings.toml");
+        let settings = Settings {
+            pill: Pill {
+                color: PillColor::Ocean,
+                size: PillSize::Small,
+                position: PillPosition::Top,
+            },
+            ..Settings::default()
+        };
+        settings.save_to(&path).unwrap();
+        let text = fs::read_to_string(&path).unwrap();
+        let pill = "\n[pill]\ncolor = \"ocean\"\nsize = \"small\"\nposition = \"top\"\n";
+        assert!(text.ends_with(pill), "{text}");
+        assert_eq!(Settings::load_from(&path), settings);
+
+        Settings::default().save_to(&path).unwrap();
+        let text = fs::read_to_string(&path).unwrap();
+        let pill = "\n[pill]\ncolor = \"auto\"\nsize = \"medium\"\nposition = \"bottom\"\n";
+        assert!(text.ends_with(pill), "{text}");
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
     fn saved_settings_load_again() {
         let dir = dir("round-trip");
         // The directory does not exist yet.
@@ -198,6 +337,11 @@ mod tests {
         let settings = Settings {
             paste_automatically: false,
             model: "parakeet-tdt-0.6b-v2-en".into(),
+            pill: Pill {
+                color: PillColor::Lavender,
+                size: PillSize::Large,
+                position: PillPosition::Top,
+            },
             words: vec![pair("mic float", "MicFloat"), pair("say \"hi\"", "")],
         };
         settings.save_to(&path).unwrap();

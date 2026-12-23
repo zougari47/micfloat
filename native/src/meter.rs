@@ -84,6 +84,8 @@ pub enum Motion {
     Rest,
     Voice,
     Pulse,
+    /// A made-up voice, for showing the pill in the Settings.
+    Demo,
 }
 
 pub struct Bars {
@@ -113,12 +115,15 @@ impl Bars {
         self.time += dt;
         let voice = match motion {
             Motion::Voice => self.room.voice(level.get(), dt),
+            Motion::Demo => demo_voice(self.time),
             Motion::Rest | Motion::Pulse => 0.0,
         };
         for (i, height) in self.heights.iter_mut().enumerate() {
             let target = match motion {
                 Motion::Rest => REST,
-                Motion::Voice => REST + (1.0 - REST) * voice * variation(i, self.time),
+                Motion::Voice | Motion::Demo => {
+                    REST + (1.0 - REST) * voice * variation(i, self.time)
+                }
                 Motion::Pulse => {
                     let wave = (self.time * 5.0 - i as f32 * 0.4).sin() * 0.5 + 0.5;
                     REST + 0.28 * wave * wave
@@ -128,6 +133,14 @@ impl Bars {
             *height += (target - *height) * (1.0 - (-dt / constant).exp());
         }
     }
+}
+
+/// How loud the made-up voice is, from 0 to 1: calm talk that swells and
+/// fades every few seconds and never quite stops.
+fn demo_voice(time: f32) -> f32 {
+    let phrase = (time * 0.8).sin() * 0.5 + 0.5;
+    let syllable = (time * 2.9).sin() * 0.5 + 0.5;
+    0.12 + 0.6 * phrase * (0.45 + 0.55 * syllable)
 }
 
 /// Makes neighbouring bars differ and move, with the middle ones tallest.
@@ -236,6 +249,23 @@ mod tests {
         }
         assert!(tallest(&bars) > peak * 0.5);
         assert!(tallest(&bars) < peak);
+    }
+
+    #[test]
+    fn the_made_up_voice_moves_gently_and_needs_no_mic() {
+        let mut bars = Bars::default();
+        let silence = Level::default();
+        let mut tallest_ever: f32 = 0.0;
+        let mut lowest_peak: f32 = 1.0;
+        // 20 s at the frame rate of the preview.
+        for _ in 0..400 {
+            bars.advance(Duration::from_millis(50), Motion::Demo, &silence);
+            assert!(bars.heights().iter().all(|h| (REST..=1.0).contains(h)));
+            tallest_ever = tallest_ever.max(tallest(&bars));
+            lowest_peak = lowest_peak.min(tallest(&bars));
+        }
+        assert!(tallest_ever > 0.5 && tallest_ever < 0.85);
+        assert!(lowest_peak < 0.3);
     }
 
     #[test]
