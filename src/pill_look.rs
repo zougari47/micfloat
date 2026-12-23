@@ -401,9 +401,11 @@ impl Look {
         let palette = &self.palette;
         let scale = self.scale;
 
-        // As in `draw`, with the room around the pill: what the pill
-        // leaves behind when it gets smaller has to be painted over.
-        let room = self.room();
+        // As in `draw`. A pill that is not in its place has the room around
+        // it painted again too, where it may have been a frame ago. When it
+        // comes to rest the renderer still paints there once, because this
+        // shape is another one then.
+        let room = if pose.is_in_place() { 0.0 } else { self.room() };
         frame.fill_rectangle(
             Point::new(-room, -room),
             Size::new(size.width + 2.0 * room, size.height + 2.0 * room),
