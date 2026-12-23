@@ -4,7 +4,8 @@ Name=MicFloat
 GenericName=Dictation
 Comment=Speak, and paste the words into the app you are using
 # The desktop portal ignores this file unless it finds the program, so
-# install.sh writes the full path of the program into both Exec lines.
+# install.sh and build-packages.sh write the full path of the program into
+# both Exec lines.
 Exec=micfloat settings
 Icon=audio-input-microphone
 Terminal=false
