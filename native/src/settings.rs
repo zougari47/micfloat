@@ -21,10 +21,23 @@ pub struct Settings {
     pub paste_automatically: bool,
     /// The id of the speech model to use, from the catalogue in `models`.
     pub model: String,
+    pub transcription: Transcription,
     pub pill: Pill,
     /// The user's own words, see `words`. Last, because TOML wants lists of
     /// tables after the plain keys.
     pub words: Vec<Pair>,
+}
+
+/// Where the voice is turned into text. Only the user's own click in the
+/// Settings makes this `Online`: the program never does.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Transcription {
+    /// On this computer, with the chosen model. Nothing is sent anywhere.
+    #[default]
+    Offline,
+    /// By the online service, which gets the recording.
+    Online,
 }
 
 /// How the pill looks and where it is. A running pill keeps its look: these
@@ -73,6 +86,7 @@ impl Default for Settings {
         Self {
             paste_automatically: true,
             model: crate::models::DEFAULT.into(),
+            transcription: Transcription::Offline,
             pill: Pill::default(),
             words: Vec::new(),
         }
@@ -127,6 +141,7 @@ impl Settings {
             paste_automatically: key(table, "paste_automatically")
                 .unwrap_or(default.paste_automatically),
             model: key(table, "model").unwrap_or(default.model),
+            transcription: key(table, "transcription").unwrap_or_default(),
             pill: Pill {
                 color: key(&pill, "color").unwrap_or_default(),
                 size: key(&pill, "size").unwrap_or_default(),
@@ -225,6 +240,7 @@ mod tests {
         assert_eq!(settings, Settings::default());
         assert!(settings.paste_automatically);
         assert_eq!(settings.model, "moonshine-base-en");
+        assert_eq!(settings.transcription, Transcription::Offline);
         assert_eq!(settings.pill, Pill::default());
         assert!(settings.words.is_empty());
         assert!(names(&dir).is_empty());
@@ -337,6 +353,7 @@ mod tests {
         let settings = Settings {
             paste_automatically: false,
             model: "parakeet-tdt-0.6b-v2-en".into(),
+            transcription: Transcription::Online,
             pill: Pill {
                 color: PillColor::Lavender,
                 size: PillSize::Large,
@@ -353,6 +370,33 @@ mod tests {
         let text = fs::read_to_string(&path).unwrap();
         assert!(text.starts_with('#') && text.contains("paste_automatically = true"));
         assert!(text.contains("model = \"moonshine-base-en\""));
+        assert!(text.contains("transcription = \"offline\""));
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn only_the_word_online_means_online() {
+        let dir = dir("transcription");
+        let path = dir.join("settings.toml");
+        fs::write(&path, "transcription = \"online\"\n").unwrap();
+        assert_eq!(
+            Settings::load_from(&path).transcription,
+            Transcription::Online
+        );
+        for value in ["\"offline\"", "\"Online\"", "\"cloud\"", "true", "1"] {
+            fs::write(&path, format!("transcription = {value}\nmodel = \"m\"\n")).unwrap();
+            let settings = Settings::load_from(&path);
+            assert_eq!(settings.transcription, Transcription::Offline, "{value}");
+            assert_eq!(settings.model, "m");
+        }
+        // The key of the service is never in this file.
+        let online = Settings {
+            transcription: Transcription::Online,
+            ..Settings::default()
+        };
+        online.save_to(&path).unwrap();
+        let text = fs::read_to_string(&path).unwrap();
+        assert!(text.contains("transcription = \"online\"") && !text.contains("key"));
         fs::remove_dir_all(&dir).unwrap();
     }
 

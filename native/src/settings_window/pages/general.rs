@@ -9,6 +9,7 @@ pub const PAGE: Page = Page {
     view,
     controls: |_| vec![Message::Change(toggle_paste)],
     fields: &[],
+    before_fields: 0,
 };
 
 fn toggle_paste(settings: &mut Settings) {

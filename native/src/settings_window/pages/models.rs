@@ -3,6 +3,7 @@ use iced::{Element, Length};
 
 use super::{Context, Page};
 use crate::models::{self, Model, megabytes};
+use crate::settings::Transcription;
 use crate::settings_window::Message;
 use crate::settings_window::library::{Action, Status};
 use crate::settings_window::look;
@@ -13,6 +14,7 @@ pub const PAGE: Page = Page {
     view,
     controls,
     fields: &[],
+    before_fields: 0,
 };
 
 type Part = Element<'static, Message>;
@@ -81,14 +83,18 @@ fn controls(context: &Context) -> Vec<Message> {
 fn view(context: &Context) -> Element<'static, Message> {
     let look = context.look;
     let in_use = context.library.in_use(context.settings);
-    let intro = if in_use.is_some() {
+    let online = context.settings.transcription == Transcription::Online;
+    let intro = if online {
+        "A model turns your voice into text on this computer. \
+         You chose Online, so no model is used now."
+    } else if in_use.is_some() {
         "A model turns your voice into text. It runs on this computer."
     } else {
         "A model turns your voice into text. Download one to start dictating."
     };
     let mut parts = vec![widgets::line(
         intro,
-        if in_use.is_some() {
+        if in_use.is_some() || online {
             look.muted
         } else {
             look.ink
@@ -125,7 +131,10 @@ fn card(context: &Context, index: usize, model: &Model, in_use: bool, control: &
         .spacing(10)
         .align_y(iced::Center);
     if in_use {
-        title = title.push(widgets::badge(look, "In use"));
+        // With Online chosen it waits for the user to come back.
+        let online = context.settings.transcription == Transcription::Online;
+        let words = if online { "Chosen" } else { "In use" };
+        title = title.push(widgets::badge(look, words));
     }
     let facts = format!(
         "{} \u{b7} {} \u{b7} {}",

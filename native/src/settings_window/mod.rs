@@ -1,6 +1,7 @@
 //! The Settings window: a normal desktop window with a list of pages on the
 //! left and the chosen page on the right. Every change is saved at once.
 
+mod key_form;
 mod library;
 mod look;
 mod pages;
@@ -19,8 +20,10 @@ use iced::{Element, Event, Length, Size, Subscription, Task, Theme, event, mouse
 
 use crate::download;
 use crate::linux::instance::{self, Claim};
+use crate::linux::key_file::KeyFile;
 use crate::linux::{self, APP_ID, color_scheme};
 use crate::settings::{self, PillColor, PillPosition, PillSize, Settings};
+use key_form::KeyForm;
 use library::{Action, Library};
 use look::Look;
 use pages::{Context, Page};
@@ -46,6 +49,9 @@ pub enum Message {
     Pill(PillChoice),
     /// Something typed or pressed on the My words page.
     Words(word_list::Action),
+    /// Something typed or pressed on the Online page, or an answer of the
+    /// service.
+    Online(key_form::Action),
     Key(keyboard::Event),
     /// Tab or Shift+Tab was pressed, and the keyboard was in this text field
     /// of the page.
@@ -91,6 +97,7 @@ pub fn run(page: Option<&str>) -> Result<i32, String> {
     let (sender, messages) = unbounded();
     let launched = sender.clone();
     let downloads = sender.clone();
+    let answers = sender.clone();
     instance
         .on_launch(move |page| {
             let _ = launched.unbounded_send(Message::Launched(page));
@@ -107,6 +114,7 @@ pub fn run(page: Option<&str>) -> Result<i32, String> {
             settings: Settings::load(),
             library: Library::new(linux::models_dir(), downloads.clone()),
             words: WordList::default(),
+            key: KeyForm::new(KeyFile::of_user(), answers.clone()),
             page: first_page,
             focus: None,
             look: Look::new(color_scheme::is_dark(), font),
@@ -169,6 +177,7 @@ struct State {
     settings: Settings,
     library: Library,
     words: WordList,
+    key: KeyForm,
     /// An index into `pages::ALL`.
     page: usize,
     /// What the keyboard is on: first the page names, then the controls of the
@@ -213,15 +222,16 @@ impl State {
             Message::Words(action) => {
                 self.focus = None;
                 let outcome = self.words.act(action, &mut self.settings);
-                if outcome.changed {
-                    self.save();
-                }
-                if let Some(field) = outcome.focus {
-                    let fields = self.page().fields;
-                    let control = fields.iter().position(|id| *id == field);
-                    self.focus = control.map(|control| pages::ALL.len() + control);
-                    return operation::focus(field);
-                }
+                return self.follow(outcome);
+            }
+            // An answer of the service is no click: the focus stays.
+            Message::Online(action @ key_form::Action::Checked(..)) => {
+                self.key.act(action, &mut self.settings);
+            }
+            Message::Online(action) => {
+                self.focus = None;
+                let outcome = self.key.act(action, &mut self.settings);
+                return self.follow(outcome);
             }
             Message::Key(keyboard::Event::KeyPressed { key, modifiers, .. }) => match key {
                 Key::Named(Named::Tab) => {
@@ -237,7 +247,7 @@ impl State {
             Message::Key(_) => {}
             Message::Tab(forward, field) => {
                 if let Some(field) = field {
-                    self.focus = Some(pages::ALL.len() + field);
+                    self.focus = Some(pages::ALL.len() + self.page().before_fields + field);
                 }
                 self.move_focus(forward);
                 return self.focus_field();
@@ -276,11 +286,27 @@ impl State {
         self.problem = self.settings.save().err().map(|error| error.to_string());
     }
 
+    /// Does what an action of a page with text fields led to: saves the
+    /// settings and moves the keyboard.
+    fn follow(&mut self, outcome: word_list::Outcome) -> Task<Message> {
+        if outcome.changed {
+            self.save();
+        }
+        let Some(field) = outcome.focus else {
+            return Task::none();
+        };
+        let page = self.page();
+        let place = page.fields.iter().position(|id| *id == field);
+        self.focus = place.map(|place| pages::ALL.len() + page.before_fields + place);
+        operation::focus(field)
+    }
+
     fn context(&self) -> Context<'_> {
         Context {
             settings: &self.settings,
             library: &self.library,
             words: &self.words,
+            key: &self.key,
             look: self.look,
             focus: self
                 .focus
@@ -301,14 +327,15 @@ impl State {
     /// Gives the keyboard to the text field that the focus is on, or takes it
     /// from all of them.
     fn focus_field(&self) -> Task<Message> {
-        let fields = self.page().fields;
+        let page = self.page();
+        let fields = page.fields;
         if fields.is_empty() {
             return Task::none();
         }
         let field = self
             .focus
-            .and_then(|focus| focus.checked_sub(pages::ALL.len()))
-            .and_then(|control| fields.get(control));
+            .and_then(|focus| focus.checked_sub(pages::ALL.len() + page.before_fields))
+            .and_then(|place| fields.get(place));
         operation::focus(field.copied().unwrap_or(NO_FIELD))
     }
 

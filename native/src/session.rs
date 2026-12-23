@@ -1,6 +1,5 @@
 //! One dictation, from opening the mic to the final text.
 
-use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
@@ -8,14 +7,13 @@ use std::time::{Duration, Instant};
 use iced::futures::channel::mpsc::UnboundedSender;
 
 use crate::audio::{MAX_LENGTH, MicEvent, Recorder};
+use crate::engine::{self, Engine};
 use crate::linux::delivery::{Delivery, Outcome};
 use crate::linux::pill::Update;
 use crate::listen::Listener;
 use crate::meter::Level;
-use crate::models::Kind;
 use crate::settings::Settings;
 use crate::timing;
-use crate::transcribe::Worker;
 use crate::words;
 
 /// How often new audio is looked at.
@@ -24,7 +22,7 @@ const LISTEN_INTERVAL: Duration = Duration::from_millis(100);
 const MIC_TIMEOUT: Duration = Duration::from_secs(5);
 const ERROR_SHOWN: Duration = Duration::from_secs(2);
 const NOTICE_SHOWN: Duration = Duration::from_millis(1500);
-const NO_MODEL_SHOWN: Duration = Duration::from_millis(2500);
+const SENT_TO_SETTINGS_SHOWN: Duration = Duration::from_millis(2500);
 
 pub enum Event {
     /// The user is done talking.
@@ -42,7 +40,7 @@ struct Failure {
 /// Runs a whole dictation, keeping the pill up to date, and closes the pill at
 /// the end. Returns false after an error, which has then been shown.
 pub fn run(
-    model: (PathBuf, Kind),
+    engine: Engine,
     settings: Settings,
     level: Arc<Level>,
     sender: Sender<Event>,
@@ -53,7 +51,7 @@ pub fn run(
         // Fails only when the pill is already gone.
         let _ = pill.unbounded_send(update);
     };
-    let result = dictate(model, settings, level, sender, events, &show);
+    let result = dictate(engine, settings, level, sender, events, &show);
     match &result {
         Ok(None) => {}
         Ok(Some(notice)) => {
@@ -70,17 +68,17 @@ pub fn run(
     result.is_ok()
 }
 
-/// Instead of a dictation, when there is no model to dictate with: sends the
-/// user to the Settings, which open on their own, and closes the pill.
-pub fn ask_for_model(pill: UnboundedSender<Update>) {
-    let _ = pill.unbounded_send(Update::Notice("Choose a model"));
-    std::thread::sleep(NO_MODEL_SHOWN);
+/// Instead of a dictation, when something has to be set up first: tells the
+/// user what, while the Settings open on their own, and closes the pill.
+pub fn send_to_settings(pill: UnboundedSender<Update>, notice: &'static str) {
+    let _ = pill.unbounded_send(Update::Notice(notice));
+    std::thread::sleep(SENT_TO_SETTINGS_SHOWN);
     let _ = pill.unbounded_send(Update::Close);
 }
 
 /// Returns what the user should be told at the end, if anything.
 fn dictate(
-    (model_dir, kind): (PathBuf, Kind),
+    engine: Engine,
     settings: Settings,
     level: Arc<Level>,
     sender: Sender<Event>,
@@ -88,7 +86,7 @@ fn dictate(
     show: &impl Fn(Update),
 ) -> Result<Option<&'static str>, Failure> {
     let model_sender = sender.clone();
-    let worker = Worker::start(model_dir, kind, move |error| {
+    let mut work = engine.start(move |error| {
         let _ = model_sender.send(Event::NoModel(error));
     });
 
@@ -124,7 +122,7 @@ fn dictate(
             _ => return Err(no_mic("the microphone sends no audio".into())),
         }
         for piece in listener.hear(&recorder.take()) {
-            worker.transcribe(piece);
+            work.hear(piece);
         }
     }
 
@@ -137,10 +135,18 @@ fn dictate(
     }
     pieces.extend(listener.finish(&recorder.finish()));
     for piece in pieces {
-        worker.transcribe(piece);
+        work.hear(piece);
     }
     timing::mark("last piece cut");
-    let text = worker.finish().map_err(no_model)?;
+    let text = work.finish().map_err(|failure| match failure {
+        engine::Failure::NoModel(detail) => no_model(detail),
+        // Said as it is. The model on this computer does not step in: the
+        // user chose who hears the recording.
+        engine::Failure::Online(failure) => Failure {
+            short: failure.short(),
+            detail: format!("the online service gave no text: {failure}"),
+        },
+    })?;
     timing::mark("transcribed");
     let text = words::replace(text, &settings.words);
     // The user's words can take out all that was said.

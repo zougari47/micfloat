@@ -1,9 +1,11 @@
 mod audio;
 mod download;
+mod engine;
 mod linux;
 mod listen;
 mod meter;
 mod models;
+mod online;
 mod pieces;
 mod pill_look;
 mod session;
@@ -20,16 +22,18 @@ use std::path::PathBuf;
 use std::sync::{Arc, mpsc};
 use std::time::Instant;
 
+use engine::Engine;
 use iced::futures::channel::mpsc::{UnboundedReceiver, UnboundedSender};
 use linux::delivery::Delivery;
 use linux::instance::{self, Claim};
+use linux::key_file::KeyFile;
 use linux::pill::Update;
 use linux::{clipboard, clipboard_server, keyboard, pill};
 use listen::Listener;
 use meter::Level;
 use models::Kind;
 use session::Event;
-use settings::Settings;
+use settings::{Settings, Transcription};
 use transcribe::Transcriber;
 
 fn main() {
@@ -46,7 +50,8 @@ fn main() {
             clipboard_server::run();
             Ok(0)
         }
-        // For testing without a mic.
+        // For testing without a mic. `transcribe` asks the model or the online
+        // service, as the Settings say.
         ["paste"] => paste_stdin(),
         ["transcribe", file] => transcribe_file(file, transcribe::THREADS),
         ["transcribe", file, threads] => match threads.parse() {
@@ -86,12 +91,13 @@ fn dictate() -> Result<i32, String> {
     let settings = Settings::load();
     let look = settings.pill;
     let session = {
-        let Some(model) = model(&settings)? else {
-            return ask_for_model(updates, pill_updates, level, look);
+        let engine = match engine(&settings)? {
+            Ok(engine) => engine,
+            Err(missing) => return ask_for(missing, updates, pill_updates, level, look),
         };
         let level = level.clone();
         let events = events.clone();
-        std::thread::spawn(move || session::run(model, settings, level, events, receiver, updates))
+        std::thread::spawn(move || session::run(engine, settings, level, events, receiver, updates))
     };
 
     let finish = events.clone();
@@ -126,26 +132,48 @@ fn transcribe_file(file: &str, threads: i32) -> Result<i32, String> {
     let sample_rate = wave.sample_rate() as u32;
     let start = Instant::now();
     let settings = Settings::load();
-    let (model_dir, kind) = model(&settings)?.ok_or(NO_MODEL)?;
-    let transcriber = Transcriber::load(&model_dir, kind, threads)?;
+    let engine = engine(&settings)?.map_err(|missing| missing.error)?;
+    type TextOf = Box<dyn Fn(&[Vec<f32>]) -> Result<String, String>>;
+    let (text_of, how): (TextOf, String) = match engine {
+        Engine::Local(model_dir, kind) => {
+            let transcriber = Transcriber::load(&model_dir, kind, threads)?;
+            let text_of = move |pieces: &[Vec<f32>]| {
+                let texts: Vec<String> = pieces
+                    .iter()
+                    .map(|piece| transcriber.transcribe(piece))
+                    .collect();
+                Ok(transcribe::join(&texts))
+            };
+            (Box::new(text_of), format!("{threads} threads"))
+        }
+        Engine::Online(provider) => {
+            let text_of = move |pieces: &[Vec<f32>]| {
+                // As in a dictation: one recording of the speech, or nothing.
+                let speech = pieces.concat();
+                if speech.is_empty() {
+                    return Ok(String::new());
+                }
+                online::transcribe(provider.as_ref(), &speech)
+                    .map_err(|failure| failure.to_string())
+            };
+            (Box::new(text_of), "online".to_owned())
+        }
+    };
     let loaded = start.elapsed();
     let mut listener = Listener::new(sample_rate);
     let mut pieces = listener.hear(wave.samples());
     pieces.extend(listener.finish(&[]));
     let listened = start.elapsed() - loaded;
-    let texts: Vec<String> = pieces
-        .iter()
-        .map(|piece| transcriber.transcribe(piece))
-        .collect();
+    let text = text_of(&pieces)?;
     let transcribed = start.elapsed() - loaded - listened;
-    let text = words::replace(transcribe::join(&texts), &settings.words);
+    let text = words::replace(text, &settings.words);
     println!("{text}");
     let lengths: Vec<String> = pieces
         .iter()
         .map(|piece| format!("{:.1}", piece.len() as f32 / audio::MODEL_RATE as f32))
         .collect();
     eprintln!(
-        "audio {:.1} s, pieces [{}] s, {threads} threads, model load {:.3} s, \
+        "audio {:.1} s, pieces [{}] s, {how}, model load {:.3} s, \
          voice detection {:.3} s, transcription {:.3} s",
         wave.samples().len() as f32 / sample_rate as f32,
         lengths.join(", "),
@@ -156,7 +184,40 @@ fn transcribe_file(file: &str, threads: i32) -> Result<i32, String> {
     Ok(0)
 }
 
-const NO_MODEL: &str = "the chosen speech model is not installed, see the Models page";
+/// What has to be set up before the first dictation.
+struct Missing {
+    /// The page of the Settings where it is set up.
+    page: &'static str,
+    /// What the pill says meanwhile.
+    notice: &'static str,
+    error: &'static str,
+}
+
+const NO_MODEL: Missing = Missing {
+    page: "models",
+    notice: "Choose a model",
+    error: "the chosen speech model is not installed, see the Models page",
+};
+const NO_KEY: Missing = Missing {
+    page: "online",
+    notice: "Add an API key",
+    error: "online is chosen but there is no API key, see the Online page",
+};
+
+/// What to dictate with: the online service if, and only if, the Settings
+/// say so, and else the model on this computer. If its model or its key is
+/// missing, that is told: the other one is never used instead.
+fn engine(settings: &Settings) -> Result<Result<Engine, Missing>, String> {
+    match settings.transcription {
+        Transcription::Offline => Ok(model(settings)?
+            .map(|(dir, kind)| Engine::Local(dir, kind))
+            .ok_or(NO_MODEL)),
+        Transcription::Online => Ok(KeyFile::of_user()
+            .and_then(|file| file.read())
+            .map(|key| Engine::Online(online::provider(key)))
+            .ok_or(NO_KEY)),
+    }
+}
 
 /// Where the model to use is, and its kind: the one in `MICFLOAT_MODEL_DIR`,
 /// which is for tests, or else the one chosen in the Settings. Nothing if
@@ -174,18 +235,19 @@ fn model(settings: &Settings) -> Result<Option<(PathBuf, Kind)>, String> {
     Ok(installed)
 }
 
-/// The first use, or the model was deleted: the pill says so for a moment
-/// and the Settings open on the Models page. Nothing is downloaded.
-fn ask_for_model(
+/// The first use, or the model or the key was deleted: the pill says so for
+/// a moment and the Settings open on the right page. Nothing is downloaded.
+fn ask_for(
+    missing: Missing,
     updates: UnboundedSender<Update>,
     pill_updates: UnboundedReceiver<Update>,
     level: Arc<Level>,
     look: settings::Pill,
 ) -> Result<i32, String> {
-    if let Err(error) = linux::open_settings("models") {
+    if let Err(error) = linux::open_settings(missing.page) {
         eprintln!("micfloat-native: could not open the Settings: {error}");
     }
-    std::thread::spawn(move || session::ask_for_model(updates));
+    std::thread::spawn(move || session::send_to_settings(updates, missing.notice));
     pill::run(pill_updates, level, look, || {}).map_err(|error| error.to_string())?;
-    Err(NO_MODEL.into())
+    Err(missing.error.into())
 }

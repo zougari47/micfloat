@@ -13,6 +13,7 @@ pub const PAGE: Page = Page {
     view,
     controls,
     fields: word_list::FIELDS,
+    before_fields: 0,
 };
 
 type Part = Element<'static, Message>;

@@ -1868,6 +1868,7 @@ dependencies = [
  "iced_layershell",
  "libc",
  "serde",
+ "serde_json",
  "sha2",
  "sherpa-onnx",
  "toml",

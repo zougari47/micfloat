@@ -119,6 +119,40 @@ pub fn switch_row(
         .into()
 }
 
+/// One of a few things of which exactly one is chosen, with a line about
+/// what choosing it means. `focused` draws the keyboard's ring.
+pub fn radio_row(
+    look: Look,
+    label: &'static str,
+    help: &'static str,
+    chosen: bool,
+    focused: bool,
+    message: Message,
+) -> Part {
+    let words = column![
+        text(label).font(look.medium()),
+        text(help).size(look::SMALL).color(look.muted).line_height(1.45),
+    ]
+    .spacing(3)
+    .width(Length::Fill);
+    let dot = container(Space::new())
+        .width(RADIO_DOT)
+        .height(RADIO_DOT)
+        .style(move |_| look.radio_dot(chosen));
+    let mark = container(dot)
+        .center(RADIO)
+        .style(move |_| look.radio(chosen, focused));
+    button(row![mark, words].spacing(13).align_y(iced::Center))
+        .width(Length::Fill)
+        .padding([10, 12])
+        .on_press(message)
+        .style(move |_, status| look.row(status))
+        .into()
+}
+
+const RADIO: f32 = 18.0;
+const RADIO_DOT: f32 = 8.0;
+
 /// A name on the left and what it is on the right.
 pub fn fact_row(look: Look, label: &'static str, fact: &'static str) -> Part {
     container(
@@ -192,6 +226,25 @@ pub fn field(
         .id(id)
         .on_input(on_input)
         .on_submit(on_submit)
+        .padding([8, 10])
+        .style(move |_, status| look.field(status))
+        .into()
+}
+
+/// One line for something that not everyone may read: with `hidden`, dots
+/// stand for what is typed.
+pub fn secret_field(
+    look: Look,
+    id: &'static str,
+    placeholder: &str,
+    value: &str,
+    hidden: bool,
+    on_input: fn(String) -> Message,
+) -> Part {
+    text_input(placeholder, value)
+        .id(id)
+        .secure(hidden)
+        .on_input(on_input)
         .padding([8, 10])
         .style(move |_, status| look.field(status))
         .into()

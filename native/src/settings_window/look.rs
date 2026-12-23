@@ -283,6 +283,33 @@ impl Look {
         }
     }
 
+    /// The ring of one of a few choices.
+    pub fn radio(&self, chosen: bool, focused: bool) -> container::Style {
+        let (color, width) = match (focused, chosen) {
+            (true, _) => (self.focus, 2.0),
+            (false, true) => (self.ink, 1.5),
+            (false, false) => (self.faint, 1.5),
+        };
+        container::Style {
+            background: Some(self.card.into()),
+            border: Border {
+                color,
+                width,
+                radius: 99.0.into(),
+            },
+            ..container::Style::default()
+        }
+    }
+
+    /// The dot in the ring of the choice that is chosen.
+    pub fn radio_dot(&self, chosen: bool) -> container::Style {
+        container::Style {
+            background: chosen.then(|| self.ink.into()),
+            border: border::rounded(99),
+            ..container::Style::default()
+        }
+    }
+
     /// A colour sample with its name under it.
     pub fn sample(&self, chosen: bool, status: button::Status) -> button::Style {
         let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
