@@ -18,12 +18,16 @@ const MODEL_BUFFER: u32 = 512;
 const OPEN_TIMEOUT: Duration = Duration::from_secs(3);
 /// More than audio should ever take from the mic to this program.
 const MAX_DELAY: Duration = Duration::from_millis(250);
+/// The longest recording.
+pub const MAX_LENGTH: Duration = Duration::from_secs(5 * 60);
 
 pub enum MicEvent {
     /// The first samples arrived.
     Started,
     /// The stream broke, for example because the mic was unplugged.
     Lost,
+    /// The recording has its longest length, and what follows is dropped.
+    Full,
 }
 
 pub struct Recorder {
@@ -38,6 +42,21 @@ struct Heard {
     samples: Vec<f32>,
     /// When the last sample was spoken, which is a little before it arrived.
     until: Option<Instant>,
+    /// All the samples that were ever kept.
+    kept: usize,
+}
+
+impl Heard {
+    /// Keeps the samples that still fit in a recording of `limit` samples.
+    /// Returns false if some did not. A clock ends a recording from a real
+    /// mic first, but a device that is not one can deliver hours of audio in
+    /// a second, and nothing else would stop it from filling the memory.
+    fn add(&mut self, samples: &[f32], limit: usize) -> bool {
+        let room = limit.saturating_sub(self.kept).min(samples.len());
+        self.samples.extend_from_slice(&samples[..room]);
+        self.kept += room;
+        room == samples.len()
+    }
 }
 
 impl Recorder {
@@ -127,8 +146,10 @@ where
 {
     let channels = usize::from(config.channels);
     let sample_rate = config.sample_rate;
+    let limit = (MAX_LENGTH.as_secs_f32() * sample_rate as f32) as usize;
     let on_error = on_event.clone();
     let mut started = false;
+    let mut full = false;
     let mut sound = false;
     let mut mono = Vec::new();
     device.build_input_stream(
@@ -157,7 +178,10 @@ where
             let length = Duration::from_secs_f32(mono.len() as f32 / sample_rate as f32);
             let mut heard = sink.heard.lock().unwrap();
             heard.until = Instant::now().checked_sub(age_of_first.saturating_sub(length));
-            heard.samples.extend_from_slice(&mono);
+            if !heard.add(&mono, limit) && !full {
+                full = true;
+                on_event(MicEvent::Full);
+            }
         },
         move |error| match error.kind() {
             ErrorKind::Xrun | ErrorKind::DeviceChanged | ErrorKind::RealtimeDenied => {}
@@ -168,4 +192,25 @@ where
         },
         Some(OPEN_TIMEOUT),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_recording_stops_growing_at_its_longest_length() {
+        let mut heard = Heard::default();
+        assert!(heard.add(&[0.1; 400], 1000));
+        // Taking the samples makes no room for more.
+        assert_eq!(std::mem::take(&mut heard.samples).len(), 400);
+        assert!(heard.add(&[0.2; 600], 1000));
+        assert!(!heard.add(&[0.3; 512], 1000));
+        assert!(!heard.add(&[0.3; 512], 1000));
+        assert_eq!(heard.samples, [0.2; 600]);
+
+        let mut heard = Heard::default();
+        assert!(!heard.add(&[0.1; 1500], 1000));
+        assert_eq!(heard.samples.len(), 1000);
+    }
 }

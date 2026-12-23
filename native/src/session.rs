@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use iced::futures::channel::mpsc::UnboundedSender;
 
-use crate::audio::{MicEvent, Recorder};
+use crate::audio::{MAX_LENGTH, MicEvent, Recorder};
 use crate::linux::delivery::{Delivery, Outcome};
 use crate::linux::pill::Update;
 use crate::listen::Listener;
@@ -20,7 +20,6 @@ use crate::words;
 
 /// How often new audio is looked at.
 const LISTEN_INTERVAL: Duration = Duration::from_millis(100);
-const MAX_LENGTH: Duration = Duration::from_secs(5 * 60);
 /// How long an opened mic may take to deliver its first samples.
 const MIC_TIMEOUT: Duration = Duration::from_secs(5);
 const ERROR_SHOWN: Duration = Duration::from_secs(2);
@@ -119,7 +118,7 @@ fn dictate(
             }
             Ok(Event::NoModel(error)) => return Err(no_model(error)),
             // Keep what was said before the mic went away.
-            Ok(Event::Mic(MicEvent::Lost)) if started => break,
+            Ok(Event::Mic(MicEvent::Lost | MicEvent::Full)) if started => break,
             Err(RecvTimeoutError::Timeout) if Instant::now() < deadline => {}
             Err(RecvTimeoutError::Timeout) if started => break,
             _ => return Err(no_mic("the microphone sends no audio".into())),
