@@ -23,7 +23,7 @@ Dictation app for Linux: the user holds a key and speaks, and the text is pasted
 
 Each role stays single through a lock and a socket in `$XDG_RUNTIME_DIR` (`src/linux/instance.rs`).
 
-A helper that outlives an update starts the new program for each dictation, but is itself still the old version. `install.sh` therefore starts a running helper again after it replaces the program.
+A helper that outlives an update starts the new program for each dictation, but is itself still the old version. `install.sh` therefore starts a running helper again after it replaces the program. A package cannot do that, as it has no scripts: the README tells the user to log out and in.
 
 ## Layout
 
@@ -36,7 +36,7 @@ Every file starts with a `//!` comment that says what it is for.
 - `src/online/`: Speechmatics. It runs only when the settings say online; the model on the computer and the online service never stand in for each other.
 - `vendor/softbuffer/` and `vendor/fontdb/`: patched copies of two crates, wired in by `[patch.crates-io]`. The `MICFLOAT.md` in each says why and when to delete it. The pill loads one font through `src/linux/fonts.rs`, not every font of the computer; the Settings window loads them all.
 - `assets/silero-vad/`: the voice detector, compiled into the program.
-- `packaging/linux/`: the desktop file. `install.sh` writes the full path of the program into its `Exec` lines.
+- `packaging/linux/`: the desktop file, and `build-packages.sh`, which builds the .deb and the .rpm from a built program. `install.sh` and that script write the full path of the program into the `Exec` lines of the desktop file.
 
 ## Desktops
 
@@ -59,7 +59,7 @@ Every file starts with a `//!` comment that says what it is for.
 
 ## The app id
 
-The desktop knows the app as `com.alpha.micfloat`. The portal accepts that name only when an installed desktop file is called `com.alpha.micfloat.desktop` and its `Exec` finds the program. The name is written in `src/linux/mod.rs` (`APP_ID`), `src/linux/autostart.rs`, the file name in `packaging/linux/`, `install.sh`, `uninstall.sh` and `.github/workflows/release.yml`: change all of them together.
+The desktop knows the app as `com.alpha.micfloat`. The portal accepts that name only when an installed desktop file is called `com.alpha.micfloat.desktop` and its `Exec` finds the program. The name is written in `src/linux/mod.rs` (`APP_ID`), `src/linux/autostart.rs`, the file name in `packaging/linux/`, `packaging/linux/build-packages.sh`, `install.sh`, `uninstall.sh` and `.github/workflows/release.yml`: change all of them together.
 
 ## The user's files
 
@@ -85,10 +85,22 @@ Run `install.sh` and `uninstall.sh` for a test under `env -i` with a throwaway `
 ## Releases
 
 - The version is in `Cargo.toml`, and in the `micfloat` entry of `Cargo.lock`.
-- Pushing the tag `v<version>` runs `.github/workflows/release.yml`: it checks the tag against `Cargo.toml`, tests, builds on Ubuntu 22.04, tries `install.sh` on the archive, and publishes `micfloat-<version>-x86_64-linux.tar.gz` and `SHA256SUMS`.
-- These file names are in `env:` at the top of `release.yml` and at the top of `install.sh`. `MIN_GLIBC` in `install.sh` is the glibc of the runner that builds the release.
+- Pushing the tag `v<version>` runs `.github/workflows/release.yml`: it checks the tag against `Cargo.toml`, tests, builds on Ubuntu 22.04, packs the archive, builds the two packages, tries all three, and publishes `micfloat-<version>-x86_64-linux.tar.gz`, `micfloat_<version>_amd64.deb`, `micfloat-<version>-1.x86_64.rpm` and `SHA256SUMS`, which lists the three.
+- The names of the archive and of `SHA256SUMS` are in `env:` at the top of `release.yml` and at the top of `install.sh`. The names of the packages are in `packaging/linux/build-packages.sh`: the workflow asks it with `--names <version>`.
+- The glibc of the runner that builds the release is written as `MIN_GLIBC` in `install.sh` and in the dependencies of both packages.
 - `.github/workflows/test.yml` runs `cargo test` on pull requests that change the code.
-- A new shared library that the program needs goes into four places: the README, `package_hint` in `install.sh`, the list of known libraries in `release.yml`, and the apt packages of both workflows.
+- A new shared library that the program needs goes into five places: the README, `package_hint` in `install.sh`, the list of known libraries in `release.yml`, the apt packages of both workflows, and the dependencies of both packages at the top of `packaging/linux/build-packages.sh`.
+
+### The packages
+
+`sh packaging/linux/build-packages.sh <version> <program> <folder>` builds the .deb with `dpkg-deb` and the .rpm with `rpmbuild`. Only the release workflow runs it; `install.sh` stays the way that works on every Linux.
+
+- A package holds the program as `/usr/bin/micfloat`, the desktop file and the licence. It has no scripts: nothing of a package runs on the user's PC, and nothing looks into a home folder. `uninstall.sh` removes what a package leaves in a home folder.
+- The dependencies are written by hand at the top of the script. The .deb names packages. The .rpm names libraries, such as `libasound.so.2()(64bit)`, because Fedora and openSUSE call their packages differently. What only one kind of desktop loads is recommended, not needed.
+- The file that starts the helper at login names the program that opened the Settings window last, as that window writes it again (`watch` in `src/helper/remote.rs`). So it follows a user who changes from `install.sh` to a package or back. A copy from `install.sh` wins over a package in the app menu: both scripts say so when they see `/usr/bin/micfloat`.
+- Inside a package the version `1.1.0-rc1` is `1.1.0~rc1`, which dpkg and rpm put before `1.1.0`. The file names keep the hyphen: GitHub does not keep a tilde in the name of a release file.
+- The workflow installs the .deb on the runner, reads the .rpm there, and installs each package in a container of Debian 12, Ubuntu 24.04, Fedora and openSUSE Tumbleweed, without what it only recommends: the program has to answer `helper status` there.
+- The script and the package steps of the workflow were written on a PC without `dpkg-deb` and `rpmbuild`, and ran there only with stand-ins for these tools. Until a release with packages has been published, treat its run on GitHub as their first real test.
 
 ## Writing
 

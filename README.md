@@ -8,6 +8,10 @@ are using. Your voice is turned into text on your own computer.
 
 ## Install
 
+There are three ways. Take one of them, and stay with it.
+
+### Any Linux: one line
+
 ```sh
 curl -fsSL https://raw.githubusercontent.com/zougari47/micfloat/main/install.sh | sh
 ```
@@ -23,14 +27,67 @@ if your PC or your desktop cannot run MicFloat yet.
   and run `sh install.sh` in its folder.
 - **Update:** run the install line again.
 
-## Uninstall
+### Debian and Ubuntu: the .deb
+
+Download `micfloat_<version>_amd64.deb` from the
+[Releases page](https://github.com/zougari47/micfloat/releases). Then, in the
+folder of the download:
 
 ```sh
+sudo apt install ./micfloat_1.0.0_amd64.deb
+```
+
+### Fedora and openSUSE: the .rpm
+
+Download `micfloat-<version>-1.x86_64.rpm` from the
+[Releases page](https://github.com/zougari47/micfloat/releases). Then, in the
+folder of the download:
+
+```sh
+# Fedora
+sudo dnf install ./micfloat-1.0.0-1.x86_64.rpm
+# openSUSE
+sudo zypper install --allow-unsigned-rpm ./micfloat-1.0.0-1.x86_64.rpm
+```
+
+### What a package does
+
+A package installs MicFloat for every user of the PC, as `/usr/bin/micfloat`,
+and brings the libraries that it needs. The packages are not signed:
+`SHA256SUMS` on the Releases page holds their checksums.
+
+- **Update:** there is no package repository yet. Download the new package
+  and install it the same way. Then log out and in again: until then the
+  helper that waits for your key is still the old version.
+- **Not two ways at once:** a MicFloat from the one line wins over a package
+  in the app menu, and gets none of its updates. Remove it first, as
+  [Uninstall](#uninstall) says.
+
+## Uninstall
+
+Take the line of the way that you installed it:
+
+```sh
+# The one line
 curl -fsSL https://raw.githubusercontent.com/zougari47/micfloat/main/uninstall.sh | sh
+# The .deb
+sudo apt remove micfloat
+# The .rpm on Fedora
+sudo dnf remove micfloat
+# The .rpm on openSUSE
+sudo zypper remove micfloat
 ```
 
 Your settings, your Speechmatics key and the speech models stay. To remove
-them too, put `-s -- --purge` after `sh`.
+them too, put `-s -- --purge` after `sh` in the first line.
+
+Removing a package takes the program away for every user and touches no home
+folder. Each user keeps the settings and models, and also the small file that
+starts the helper at login
+(`~/.config/autostart/com.alpha.micfloat.helper.desktop`). That file does no
+harm: the desktop finds no program to start. The first line above removes it
+too, also after a package. A helper that still runs ends when you log out; to
+end it at once, run `micfloat helper stop` before you remove the package.
 
 ## Supported desktops
 
@@ -47,8 +104,8 @@ MicFloat needs a 64-bit Intel or AMD PC (x86_64) and a system as new as Ubuntu
 On a desktop without the GlobalShortcuts portal you can still dictate with a
 key: in the desktop's shortcut settings, give MicFloat's "Start dictation" a
 key, or add a shortcut that runs the command `micfloat` (with its full path,
-`~/.local/bin/micfloat`, if the desktop asks for one). Press it to start, and
-again when you are done.
+`~/.local/bin/micfloat` or `/usr/bin/micfloat` from a package, if the desktop
+asks for one). Press it to start, and again when you are done.
 
 ### GNOME
 
@@ -142,7 +199,8 @@ releases. It becomes part of the program.
 
 ## What it needs to run
 
-These shared libraries. Most desktops have all of them already.
+These shared libraries. Most desktops have all of them already, and the .deb
+and the .rpm ask the package manager for them.
 
 | Library | Debian and Ubuntu package |
 |---|---|
