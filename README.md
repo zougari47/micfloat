@@ -39,7 +39,7 @@ them too, put `-s -- --purge` after `sh`.
 | KDE Plasma 6 on Wayland | Tested |
 | Hyprland and other wlroots desktops (Sway, ...) | Should work, not tested. Hold-to-speak needs the GlobalShortcuts portal |
 | GNOME on Wayland | Should work, not tested. See [GNOME](#gnome) |
-| X11 sessions, with any desktop | Not complete, and tried only in a test display. See [X11 sessions](#x11-sessions) |
+| X11 sessions, with any desktop | Should work, tried only in a test display. See [X11 sessions](#x11-sessions) |
 
 MicFloat needs a 64-bit Intel or AMD PC (x86_64) and a system as new as Ubuntu
 22.04, Debian 12 or Fedora 36 (glibc 2.35).
@@ -76,12 +76,12 @@ and the helper takes the key from the display.
   Xfwm with compositing, picom, ...). Without one it is solid.
 - The key is Super+M. For another one, write a line such as
   `key = "Ctrl+Alt+D"` or `key = "F9"` under `[shortcut]` in
-  `~/.config/micfloat/settings.toml`, then run `micfloat helper stop` and
-  `micfloat helper &`.
-- **Not yet:** the Settings window does not open in an X11 session. Until it
-  does, start the helper yourself (`micfloat helper &`, for example from
-  your session's autostart), change settings in the file above, and download
-  the speech model in a Wayland session of the same computer.
+  `~/.config/micfloat/settings.toml`, then switch the shortcut off and on in
+  MicFloat's General page.
+- MicFloat's window takes its size from the text size of the desktop
+  (`Xft.dpi`). A desktop that sets none leaves it to a guess from the size of
+  the screen. If the window is too big or too small, put a line such as
+  `Xft.dpi: 96` into `~/.Xresources` and log in again.
 
 This was tried only inside a test X server, never on a real X11 desktop.
 
@@ -160,8 +160,12 @@ And from the desktop:
   RemoteDesktop for pasting. Without the second one the text is copied, and
   you paste it yourself.
 - On GNOME also XWayland, which GNOME installs and starts by default.
-- In an X11 session nothing more: MicFloat speaks X11 itself and needs no X11
-  library. The two Wayland libraries of the table are not needed there.
+- In an X11 session the pill, the clipboard and the keys need nothing more:
+  MicFloat speaks X11 itself. Its Settings window loads the X11 libraries
+  that every X11 desktop has: `libX11`, `libX11-xcb`, `libxcb`,
+  `libXcursor`, `libXi` and `libxkbcommon-x11` (on Debian and Ubuntu the
+  last one is the package `libxkbcommon-x11-0`). `libwayland-client` is not
+  needed there.
 
 The speech library and the voice detector are inside the program. No other
 file is needed.

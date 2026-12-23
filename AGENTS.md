@@ -48,13 +48,14 @@ Every file starts with a `//!` comment that says what it is for.
 | Clipboard | data-control | X11 selections, which the desktop passes on | X11 selections |
 | Paste keys | RemoteDesktop portal | RemoteDesktop portal | XTEST |
 | Key of the helper | GlobalShortcuts portal | GlobalShortcuts portal (GNOME 48), else none | key grab; `key` under `[shortcut]` in the settings |
-| Normal windows | iced on Wayland | iced on Wayland | none yet |
+| Normal windows | iced on Wayland | iced on Wayland | iced on X11 |
 
 - Only KDE Plasma 6 on Wayland is tested on a real desktop. The X11 column ran in a nested X server only, and GNOME was never run: treat a report from either as news.
 - `MICFLOAT_DESKTOP=layer-shell|xwayland|x11` takes the place of looking, for tests.
-- The X11 code speaks the protocol with `x11rb` and needs no X11 library. Its decisions are in types without a display (`Board` in `x11/clipboard_server.rs`, `next_news` and `Chord` in `x11/grab.rs`, the place maths in `x11/pill.rs`), which is where the tests are.
+- The X11 code of `src/linux/x11/` speaks the protocol with `x11rb` and needs no X11 library. Its decisions are in types without a display (`Board` in `x11/clipboard_server.rs`, `next_news` and `Chord` in `x11/grab.rs`, the place maths in `x11/pill.rs`), which is where the tests are.
 - The display also tells of a changed keyboard (MappingNotify) after every paste and when a second keyboard is typed on. `x11/grab.rs` keeps the key through that; keep it so.
-- Windows in an X11 session need iced's `x11` feature, which needs three crates that were not on the build computer: `as-raw-xcb-connection` 1.0, `tiny-xlib` 0.2 and `ctor-lite`. Once they can be downloaded: add `"x11"` to the features of `iced` in `Cargo.toml`, set `WINDOWS_ON_X11` in `src/linux/desktop.rs` to true, take the warning out of `tell_about_desktop` in `install.sh` and the "Not yet" out of the README, and try the Settings window in an X11 session, which nobody has.
+- iced's windows go to X11 only where `WAYLAND_DISPLAY` is not set. There they load `libX11`, `libX11-xcb`, `libxcb`, `libXcursor`, `libXi` and `libxkbcommon-x11` while running, which `ldd` and the release workflow do not see: `check_libraries` in `install.sh` and "What it needs to run" in the README name them. `libX11` is also loaded at the start of every process, on Wayland too (`tiny-xlib` under `softbuffer` does it); the program goes on without it.
+- iced sizes an X11 window by `Xft.dpi`, and without it by the size that the screen claims to have. The pill takes `Xft.dpi` or 1.
 
 ## The app id
 
@@ -77,7 +78,7 @@ The XDG variables move these. `MICFLOAT_MODEL_DIR` names a model folder for test
 
 Run the program for a test inside a nested compositor (`kwin_wayland --virtual`) on a private D-Bus session, with a throwaway `HOME`, XDG directories and `XDG_RUNTIME_DIR`. Then nothing appears on the user's desktop, and their settings, models and running helper stay as they are.
 
-For an X11 session, start `Xwayland :77 -fullscreen` inside that compositor and run the program with `DISPLAY=:77` and without `WAYLAND_DISPLAY`: it is an X server with no window manager and no compositor. `kwin_wayland --xwayland` with `MICFLOAT_DESKTOP=xwayland` gives the GNOME way. Xwayland does not count Shift or Control that XTEST presses (`xdotool key ctrl+v` arrives as `v`), so a paste does not land there: check the keys that reach the window and read the clipboard instead, and take a key without modifiers, such as `key = "F9"`, for the helper.
+For an X11 session, start `Xwayland :77 -fullscreen` inside that compositor and run the program with `DISPLAY=:77` and without `WAYLAND_DISPLAY`: it is an X server with no window manager and no compositor. `kwin_wayland --xwayland` with `MICFLOAT_DESKTOP=xwayland` gives the GNOME way. Xwayland does not count Shift or Control that XTEST presses (`xdotool key ctrl+v` arrives as `v`), so a paste does not land there: check the keys that reach the window and read the clipboard instead, and take a key without modifiers, such as `key = "F9"`, for the helper. Set `Xft.dpi` there with `xrdb -merge`, or the Settings window comes out almost twice its size, and give it the keyboard with `xdotool windowfocus`, as no window manager does.
 
 Run `install.sh` and `uninstall.sh` for a test under `env -i` with a throwaway `HOME`. `MICFLOAT_BASE_URL` (a `file://` folder or `http://127.0.0.1`) stands in for the release page; it expects `latest/download/` and `download/v<version>/` below it.
 
