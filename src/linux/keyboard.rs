@@ -1,8 +1,11 @@
 //! Presses the paste shortcut through the desktop portal.
 //!
-//! The XDG RemoteDesktop portal is the way to press keys that KDE offers to
-//! normal apps. The user allows it once. The portal then hands out a token that
-//! gets the next session without asking, and each token works only once.
+//! The XDG RemoteDesktop portal is the way to press keys that Wayland desktops
+//! offer to normal apps. The user allows it once. The portal then hands out a
+//! token that gets the next session without asking, and each token works only
+//! once.
+//!
+//! An X11 session has no need for it: there `x11::keys` presses the keys.
 
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
@@ -17,6 +20,7 @@ use dbus::channel::{BusType, Channel};
 use dbus::{Message, Path};
 
 use super::portal::{self, Answer, CALL_TIMEOUT, OBJECT, SERVICE};
+use super::{desktop, x11};
 use wayland_client::globals::{GlobalListContents, registry_queue_init};
 use wayland_client::protocol::wl_registry::WlRegistry;
 use wayland_client::{Connection, Dispatch, Proxy, QueueHandle};
@@ -54,15 +58,41 @@ pub fn settle() {
 }
 
 /// Permission to press keys. It ends when this is dropped.
-pub struct Keyboard {
+pub enum Keyboard {
+    Portal(Portal),
+    X11(x11::keys::Keys),
+}
+
+impl Keyboard {
+    /// Asks for the keyboard. With a portal, the first time, this waits
+    /// until the user has answered the desktop's question.
+    pub fn open() -> Result<Self, String> {
+        if desktop::current()?.keys_through_x11() {
+            return x11::keys::Keys::open().map(Self::X11);
+        }
+        Portal::open().map(Self::Portal)
+    }
+
+    /// Presses the paste shortcut. Whatever happens, no key stays pressed.
+    pub fn paste(&self) -> Result<(), String> {
+        match self {
+            Self::Portal(portal) => portal.paste(),
+            Self::X11(keys) => {
+                let _busy = busy();
+                keys.paste()
+            }
+        }
+    }
+}
+
+/// The keyboard that the portal gave.
+pub struct Portal {
     bus: Channel,
     session: Path<'static>,
 }
 
-impl Keyboard {
-    /// Asks the portal for the keyboard. The first time, this waits until the
-    /// user has answered the desktop's question.
-    pub fn open() -> Result<Self, String> {
+impl Portal {
+    fn open() -> Result<Self, String> {
         let bus = Channel::get_private(BusType::Session).map_err(|error| error.to_string())?;
         portal::register(&bus);
 
@@ -96,8 +126,7 @@ impl Keyboard {
         Ok(Self { bus, session })
     }
 
-    /// Presses the paste shortcut. Whatever happens, no key stays pressed.
-    pub fn paste(&self) -> Result<(), String> {
+    fn paste(&self) -> Result<(), String> {
         let _busy = busy();
         let mut result = Ok(());
         let mut pressed = Vec::new();
@@ -183,8 +212,11 @@ fn save_token(token: Option<&String>) -> io::Result<()> {
 /// Waits until the user holds no modifier key, which would turn the paste into
 /// another shortcut. False if one is still held after `limit`.
 ///
-/// Only KDE tells apps about this. Elsewhere it returns true at once.
+/// Only KDE and X11 tell apps about this. Elsewhere it returns true at once.
 pub fn modifiers_released(limit: Duration) -> bool {
+    if desktop::current().is_ok_and(|desktop| desktop.keys_through_x11()) {
+        return x11::keys::modifiers_released(limit);
+    }
     let Ok(connection) = Connection::connect_to_env() else {
         return true;
     };

@@ -44,6 +44,12 @@ impl Desktop {
     pub fn shows_through_x11(self) -> bool {
         self != Self::LayerShell
     }
+
+    /// Whether keys are pressed, and the key that works in every window is
+    /// heard, through X11 and not through the desktop portals.
+    pub fn keys_through_x11(self) -> bool {
+        self == Self::X11
+    }
 }
 
 /// The desktop of this process. An error says why there is none to work
@@ -249,9 +255,12 @@ mod tests {
     }
 
     #[test]
-    fn only_layer_shell_shows_the_pill_without_x11() {
+    fn each_desktop_knows_what_goes_through_x11() {
         assert!(!Desktop::LayerShell.shows_through_x11());
+        assert!(!Desktop::LayerShell.keys_through_x11());
         assert!(Desktop::XWayland.shows_through_x11());
+        assert!(!Desktop::XWayland.keys_through_x11());
         assert!(Desktop::X11.shows_through_x11());
+        assert!(Desktop::X11.keys_through_x11());
     }
 }
