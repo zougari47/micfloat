@@ -88,7 +88,7 @@ impl Keyboard {
             call.append3(&session, "", options)
         })?;
         if let Err(error) = save_token(prop_cast::<String>(&started, "restore_token")) {
-            eprintln!("micfloat-native: could not save the paste permission: {error}");
+            eprintln!("micfloat: could not save the paste permission: {error}");
         }
         if prop_cast::<u32>(&started, "devices").is_none_or(|devices| devices & KEYBOARD == 0) {
             return Err("the keyboard was not allowed".into());

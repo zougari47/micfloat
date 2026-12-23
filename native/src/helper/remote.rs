@@ -112,7 +112,7 @@ pub fn watch(start: bool, on_change: impl Fn(Seen) + Send + 'static) -> Watch {
                 turn_on()
             });
             if let Err(error) = started {
-                eprintln!("micfloat-native: could not start the shortcut's helper: {error}");
+                eprintln!("micfloat: could not start the shortcut's helper: {error}");
             }
         }
         thread::sleep(FIRST_LOOK);

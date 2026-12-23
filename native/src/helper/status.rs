@@ -30,7 +30,7 @@ impl Status {
             fs::rename(&new, &path)
         });
         if let Err(error) = written {
-            eprintln!("micfloat-native: could not write the helper's status: {error}");
+            eprintln!("micfloat: could not write the helper's status: {error}");
         }
     }
 

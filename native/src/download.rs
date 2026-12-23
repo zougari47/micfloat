@@ -99,7 +99,7 @@ impl Download {
                 && *failure != Failure::Cancelled
             {
                 eprintln!(
-                    "micfloat-native: could not download {}: {failure:?}",
+                    "micfloat: could not download {}: {failure:?}",
                     model.id
                 );
             }
@@ -180,7 +180,7 @@ fn fetch_from_either(
     let first = fetch(agent, file.url, file, dir, cancel, report);
     match (first, file.backup) {
         (Err(failure @ (Failure::Network(_) | Failure::Damaged(_))), Some(backup)) => {
-            eprintln!("micfloat-native: trying {backup} after {failure:?}");
+            eprintln!("micfloat: trying {backup} after {failure:?}");
             fetch(agent, backup, file, dir, cancel, report)
         }
         (result, _) => result,

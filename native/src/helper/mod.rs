@@ -126,7 +126,7 @@ fn connect() -> Result<Shortcuts, Problem> {
     loop {
         match Shortcuts::connect() {
             Err(Problem::Failed(reason)) if tries < BUS_TRIES => {
-                eprintln!("micfloat-native: the desktop is not ready ({reason}), trying again");
+                eprintln!("micfloat: the desktop is not ready ({reason}), trying again");
                 thread::sleep(wait);
                 wait = (wait * 2).min(LONGEST_WAIT);
                 tries += 1;
@@ -139,7 +139,7 @@ fn connect() -> Result<Shortcuts, Problem> {
 fn unsupported(reason: &str) -> i32 {
     Status::Unsupported.write();
     eprintln!(
-        "micfloat-native: this desktop cannot give MicFloat a global key ({reason}). \
+        "micfloat: this desktop cannot give MicFloat a global key ({reason}). \
          Bind \"Start dictation\" of MicFloat to a key in the system's shortcut settings instead."
     );
     UNSUPPORTED
@@ -214,8 +214,8 @@ impl Helper {
             Ok(key) => {
                 self.wait = FIRST_WAIT;
                 match key.as_deref() {
-                    None | Some("") => eprintln!("micfloat-native: the shortcut has no key yet"),
-                    Some(key) => eprintln!("micfloat-native: waiting for {key}"),
+                    None | Some("") => eprintln!("micfloat: the shortcut has no key yet"),
+                    Some(key) => eprintln!("micfloat: waiting for {key}"),
                 }
                 Status::Ready(key.clone().unwrap_or_default()).write();
                 self.key = key;
@@ -224,7 +224,7 @@ impl Helper {
             Err(Problem::Unsupported(reason)) => Err(unsupported(&reason)),
             Err(Problem::Failed(reason)) => {
                 eprintln!(
-                    "micfloat-native: {reason}, trying again in {} s",
+                    "micfloat: {reason}, trying again in {} s",
                     self.wait.as_secs()
                 );
                 Status::Starting.write();
@@ -246,12 +246,12 @@ impl Helper {
                 self.key(Event::Up(Settings::load().shortcut.mode));
             }
             News::Key(key) => {
-                eprintln!("micfloat-native: the key is now {key:?}");
+                eprintln!("micfloat: the key is now {key:?}");
                 Status::Ready(key.clone()).write();
                 self.key = Some(key);
             }
             News::Lost => {
-                eprintln!("micfloat-native: the desktop let go of the key, asking for it again");
+                eprintln!("micfloat: the desktop let go of the key, asking for it again");
                 self.presses.forget_the_key();
                 Status::Starting.write();
                 self.bind_at = Some(Instant::now() + SETTLE);
@@ -294,7 +294,7 @@ impl Helper {
             Ok(dictation) => dictation,
             Err(error) => {
                 let program = self.program.display();
-                eprintln!("micfloat-native: could not start {program}: {error}");
+                eprintln!("micfloat: could not start {program}: {error}");
                 return false;
             }
         };
@@ -340,7 +340,7 @@ impl Helper {
             }
         }
         if let Err(error) = self.shortcuts.configure() {
-            eprintln!("micfloat-native: could not show the key's settings: {error}");
+            eprintln!("micfloat: could not show the key's settings: {error}");
             open_kde_shortcuts();
         }
         Ok(())
@@ -351,7 +351,7 @@ impl Helper {
 fn open_kde_shortcuts() {
     match Command::new("systemsettings").arg("kcm_keys").spawn() {
         Ok(mut settings) => drop(thread::spawn(move || settings.wait())),
-        Err(error) => eprintln!("micfloat-native: could not open the system settings: {error}"),
+        Err(error) => eprintln!("micfloat: could not open the system settings: {error}"),
     }
 }
 

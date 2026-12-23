@@ -1859,8 +1859,8 @@ dependencies = [
 ]
 
 [[package]]
-name = "micfloat-native"
-version = "0.1.0"
+name = "micfloat"
+version = "1.0.0"
 dependencies = [
  "cpal",
  "dbus",

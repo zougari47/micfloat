@@ -24,7 +24,7 @@ use std::thread;
 
 /// The name the desktop knows the app by. There has to be an installed desktop
 /// file with this name: see `packaging/linux`.
-pub const APP_ID: &str = "com.alpha.micfloat.native";
+pub const APP_ID: &str = "com.alpha.micfloat";
 
 /// Where installed data such as speech models lives.
 pub fn data_dir() -> Option<PathBuf> {
@@ -56,7 +56,7 @@ pub fn open_link(url: &str) {
     match Command::new("xdg-open").arg(url).spawn() {
         // Waiting for it leaves no dead process behind.
         Ok(mut opener) => drop(thread::spawn(move || opener.wait())),
-        Err(error) => eprintln!("micfloat-native: could not open {url}: {error}"),
+        Err(error) => eprintln!("micfloat: could not open {url}: {error}"),
     }
 }
 
@@ -167,18 +167,18 @@ mod tests {
     #[test]
     fn only_unchanged_read_only_parts_of_files_are_forgotten() {
         let smaps = "\
-55d0a1000000-55d0a1400000 r--p 00000000 103:02 1234 /usr/bin/micfloat-native
+55d0a1000000-55d0a1400000 r--p 00000000 103:02 1234 /usr/bin/micfloat
 Size:               4096 kB
 Rss:                3000 kB
 Anonymous:             0 kB
 VmFlags: rd mr mw me
-55d0a1400000-55d0a3000000 r-xp 00400000 103:02 1234 /usr/bin/micfloat-native
+55d0a1400000-55d0a3000000 r-xp 00400000 103:02 1234 /usr/bin/micfloat
 Rss:               20000 kB
 Anonymous:             0 kB
-55d0a3000000-55d0a3200000 r--p 02000000 103:02 1234 /usr/bin/micfloat-native
+55d0a3000000-55d0a3200000 r--p 02000000 103:02 1234 /usr/bin/micfloat
 Rss:                1500 kB
 Anonymous:          1500 kB
-55d0a3200000-55d0a3210000 rw-p 02200000 103:02 1234 /usr/bin/micfloat-native
+55d0a3200000-55d0a3210000 rw-p 02200000 103:02 1234 /usr/bin/micfloat
 Anonymous:             0 kB
 55d0a4000000-55d0a4100000 rw-p 00000000 00:00 0 [heap]
 Anonymous:           300 kB

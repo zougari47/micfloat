@@ -6,7 +6,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 /// Named after the app, so that the desktop puts both in one group.
-const NAME: &str = "com.alpha.micfloat.native.helper.desktop";
+const NAME: &str = "com.alpha.micfloat.helper.desktop";
 
 /// Makes the helper start with the computer, as this program in the place
 /// where it is now.
@@ -101,9 +101,9 @@ mod tests {
 
     #[test]
     fn the_entry_starts_the_helper_and_stays_out_of_the_menu() {
-        let entry = entry(Path::new("/home/me/.local/bin/micfloat-native")).unwrap();
+        let entry = entry(Path::new("/home/me/.local/bin/micfloat")).unwrap();
         assert!(entry.starts_with("[Desktop Entry]\nType=Application\n"));
-        assert!(entry.contains("\nExec=\"/home/me/.local/bin/micfloat-native\" helper\n"));
+        assert!(entry.contains("\nExec=\"/home/me/.local/bin/micfloat\" helper\n"));
         assert!(entry.contains("\nNoDisplay=true\n"));
         assert!(entry.ends_with('\n'));
     }
@@ -123,7 +123,7 @@ mod tests {
         let dir = dir("switch");
         // The directory does not exist yet.
         let path = dir.join("autostart").join(NAME);
-        let program = Path::new("/usr/bin/micfloat-native");
+        let program = Path::new("/usr/bin/micfloat");
         enable_in(&path, program).unwrap();
         let text = fs::read_to_string(&path).unwrap();
         assert_eq!(text, entry(program).unwrap());
@@ -135,7 +135,7 @@ mod tests {
         assert_eq!(fs::metadata(&path).unwrap().modified().unwrap(), written);
 
         // The program moved: the file follows.
-        let moved = Path::new("/home/me/.local/bin/micfloat-native");
+        let moved = Path::new("/home/me/.local/bin/micfloat");
         enable_in(&path, moved).unwrap();
         assert_eq!(fs::read_to_string(&path).unwrap(), entry(moved).unwrap());
 

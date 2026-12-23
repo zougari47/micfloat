@@ -68,7 +68,7 @@ fn main() {
     let code = match result {
         Ok(code) => code,
         Err(error) => {
-            eprintln!("micfloat-native: {error}");
+            eprintln!("micfloat: {error}");
             1
         }
     };
@@ -250,7 +250,7 @@ fn ask_for(
     look: settings::Pill,
 ) -> Result<i32, String> {
     if let Err(error) = linux::open_settings(missing.page) {
-        eprintln!("micfloat-native: could not open the Settings: {error}");
+        eprintln!("micfloat: could not open the Settings: {error}");
     }
     std::thread::spawn(move || session::send_to_settings(updates, missing.notice));
     pill::run(pill_updates, level, look, || {}).map_err(|error| error.to_string())?;

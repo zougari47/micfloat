@@ -59,7 +59,7 @@ pub fn run(
             std::thread::sleep(NOTICE_SHOWN);
         }
         Err(failure) => {
-            eprintln!("micfloat-native: {}", failure.detail);
+            eprintln!("micfloat: {}", failure.detail);
             show(Update::Failed(failure.short));
             std::thread::sleep(ERROR_SHOWN);
         }

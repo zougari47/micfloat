@@ -5,7 +5,7 @@ GenericName=Dictation
 Comment=Speak, and paste the words into the app you are using
 # The desktop portal ignores this file unless it finds the program: use the full
 # path, in both Exec lines, if the program is not in a directory such as /usr/bin.
-Exec=micfloat-native settings
+Exec=micfloat settings
 Icon=audio-input-microphone
 Terminal=false
 StartupNotify=false
@@ -17,4 +17,4 @@ Actions=dictate;
 [Desktop Action dictate]
 Name=Start dictation
 Icon=audio-input-microphone
-Exec=micfloat-native
+Exec=micfloat

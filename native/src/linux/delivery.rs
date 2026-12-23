@@ -57,7 +57,7 @@ impl Delivery {
             match self.paste(text, &keyboard, on_question) {
                 Ok(true) => return Ok(Outcome::Pasted),
                 Ok(false) => return Ok(Outcome::Copied),
-                Err(reason) => eprintln!("micfloat-native: copied instead of pasted: {reason}"),
+                Err(reason) => eprintln!("micfloat: copied instead of pasted: {reason}"),
             }
         }
         let copied = self

@@ -192,7 +192,7 @@ impl Library {
             download.cancel();
         }
         let problem = model.delete(dir).err().map(|error| {
-            eprintln!("micfloat-native: could not delete {}: {error}", model.id);
+            eprintln!("micfloat: could not delete {}: {error}", model.id);
             "The model could not be deleted.".to_owned()
         });
         self.entries[index].status = self.status_on_disk(index, problem);

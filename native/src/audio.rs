@@ -186,7 +186,7 @@ where
         move |error| match error.kind() {
             ErrorKind::Xrun | ErrorKind::DeviceChanged | ErrorKind::RealtimeDenied => {}
             _ => {
-                eprintln!("micfloat-native: {error}");
+                eprintln!("micfloat: {error}");
                 on_error(MicEvent::Lost);
             }
         },

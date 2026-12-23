@@ -21,7 +21,7 @@ pub struct Listener {
 impl Listener {
     pub fn new(sample_rate: u32) -> Self {
         let detector = Detector::load()
-            .inspect_err(|error| eprintln!("micfloat-native: {error}"))
+            .inspect_err(|error| eprintln!("micfloat: {error}"))
             .ok();
         timing::mark("voice detector loaded");
         // The model would also resample by itself, but only whole pieces.

@@ -29,8 +29,8 @@ pub struct Instance {
 const WORDS_TIMEOUT: Duration = Duration::from_secs(1);
 const MAX_WORDS: u64 = 64;
 
-const DICTATION: &str = "micfloat-native";
-const HELPER: &str = "micfloat-native-helper";
+const DICTATION: &str = "micfloat";
+const HELPER: &str = "micfloat-helper";
 
 /// For a dictation. The other process takes a second launch as "finish".
 pub fn claim() -> io::Result<Claim> {
@@ -40,7 +40,7 @@ pub fn claim() -> io::Result<Claim> {
 /// For the Settings window. The other process takes a second launch as "show
 /// yourself", and gets `words`: the page to show, or nothing.
 pub fn claim_settings(words: &str) -> io::Result<Claim> {
-    claim_in(&runtime_dir()?, "micfloat-native-settings", words)
+    claim_in(&runtime_dir()?, "micfloat-settings", words)
 }
 
 /// For the helper that waits for the key. The other process takes the words
@@ -155,25 +155,25 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("micfloat-test-{}", std::process::id()));
         std::fs::create_dir(&dir).unwrap();
         // What a crash leaves behind: a socket file nobody listens on.
-        drop(UnixListener::bind(dir.join("micfloat-native.sock")).unwrap());
+        drop(UnixListener::bind(dir.join("micfloat.sock")).unwrap());
 
-        let instance = first(claim_in(&dir, "micfloat-native", ""));
+        let instance = first(claim_in(&dir, "micfloat", ""));
         let (sender, finished) = mpsc::channel();
         instance
             .on_launch(move |words| sender.send(words).unwrap())
             .unwrap();
         for words in ["", "models"] {
             assert!(matches!(
-                claim_in(&dir, "micfloat-native", words).unwrap(),
+                claim_in(&dir, "micfloat", words).unwrap(),
                 Claim::Told
             ));
             let heard = finished.recv_timeout(Duration::from_secs(1)).unwrap();
             assert_eq!(heard, words);
         }
         // Nobody listens where there is no instance.
-        assert!(say(&dir.join("micfloat-native-helper.sock"), "quit").is_err());
+        assert!(say(&dir.join("micfloat-helper.sock"), "quit").is_err());
         // The Settings window does not get in the way of a dictation.
-        let settings = first(claim_in(&dir, "micfloat-native-settings", ""));
+        let settings = first(claim_in(&dir, "micfloat-settings", ""));
         assert!(finished.try_recv().is_err());
         drop(settings);
 

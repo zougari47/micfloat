@@ -277,7 +277,7 @@ impl Settings {
             Ok(bytes) => bytes,
             Err(error) => {
                 if error.kind() != io::ErrorKind::NotFound {
-                    eprintln!("micfloat-native: could not read {}: {error}", path.display());
+                    eprintln!("micfloat: could not read {}: {error}", path.display());
                 }
                 return Self::default();
             }
@@ -294,7 +294,7 @@ impl Settings {
                 Err(error) => format!("could not be moved aside: {error}"),
             };
             eprintln!(
-                "micfloat-native: {} is broken, using the defaults ({kept}): {error}",
+                "micfloat: {} is broken, using the defaults ({kept}): {error}",
                 path.display()
             );
             Self::default()
@@ -363,7 +363,7 @@ fn usable<T: DeserializeOwned>(name: &str) -> impl Fn(Value) -> Option<T> {
         Err(error) => {
             let error = error.to_string();
             let reason = error.lines().next().unwrap_or_default();
-            eprintln!("micfloat-native: ignoring `{name}` in the settings: {reason}");
+            eprintln!("micfloat: ignoring `{name}` in the settings: {reason}");
             None
         }
     }

@@ -33,7 +33,7 @@ impl KeyFile {
             Err(error) => {
                 if error.kind() != io::ErrorKind::NotFound {
                     let path = self.path.display();
-                    eprintln!("micfloat-native: could not read {path}: {error}");
+                    eprintln!("micfloat: could not read {path}: {error}");
                 }
                 return None;
             }

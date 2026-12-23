@@ -134,7 +134,7 @@ impl KeyForm {
                 thread::spawn(move || {
                     let answer = provider.check();
                     if let Err(failure) = &answer {
-                        eprintln!("micfloat-native: could not check the API key: {failure}");
+                        eprintln!("micfloat: could not check the API key: {failure}");
                     }
                     let answer = Action::Checked(question, answer);
                     // Fails only when the window is gone.
@@ -173,7 +173,7 @@ impl KeyForm {
             None => Err(std::io::Error::other("there is no config directory")),
         };
         if let Err(error) = saved {
-            eprintln!("micfloat-native: could not save the API key: {error}");
+            eprintln!("micfloat: could not save the API key: {error}");
             self.note = Some(Note::NotSaved);
         }
         if key.is_empty() && settings.transcription == Transcription::Online {
