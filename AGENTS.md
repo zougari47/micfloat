@@ -34,7 +34,7 @@ Every file starts with a `//!` comment that says what it is for.
 - `src/settings_window/`: one file per page in `pages/`. What a page knows and does lives next to it (`library.rs`, `key_form.rs`, `pill_form.rs`, `word_list.rs`) and is tested without a window.
 - `src/helper/`: the helper. `presses.rs` decides what a press means, with no clock and no process in it.
 - `src/online/`: Speechmatics. It runs only when the settings say online; the model on the computer and the online service never stand in for each other.
-- `vendor/softbuffer/`: a patched copy of the crate, wired in by `[patch.crates-io]`. `vendor/softbuffer/MICFLOAT.md` says why and when to delete it.
+- `vendor/softbuffer/` and `vendor/fontdb/`: patched copies of two crates, wired in by `[patch.crates-io]`. The `MICFLOAT.md` in each says why and when to delete it. The pill loads one font through `src/linux/fonts.rs`, not every font of the computer; the Settings window loads them all.
 - `assets/silero-vad/`: the voice detector, compiled into the program.
 - `packaging/linux/`: the desktop file. `install.sh` writes the full path of the program into its `Exec` lines.
 

@@ -38,6 +38,7 @@ pub fn run(
     on_cancel: impl Fn() + 'static,
 ) -> Result<bool, iced_layershell::Error> {
     iced_layershell::disable_clipboard();
+    super::fonts::only_the_pills();
 
     // Only Auto has to know what the desktop looks like.
     let dark = chosen.color == PillColor::Auto && color_scheme::is_dark();

@@ -5,6 +5,7 @@ pub mod clipboard;
 pub mod clipboard_server;
 pub mod color_scheme;
 pub mod delivery;
+pub mod fonts;
 pub mod instance;
 pub mod key_file;
 pub mod keyboard;

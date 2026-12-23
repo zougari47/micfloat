@@ -28,14 +28,19 @@ dbus = "0.9"
 wayland-client = "0.31"
 wayland-protocols = { version = "0.32", features = ["client", "staging"] }
 wayland-protocols-plasma = { version = "0.3", features = ["client"] }
+# Loads one font for the pill instead of every font of the computer, see
+# vendor/fontdb/MICFLOAT.md.
+fontdb = "0.23"
 # Not used directly. iced_layershell 0.19 does not compile with later betas,
 # which cargo would otherwise pick.
 winit-common = { version = "=0.31.0-beta.2", default-features = false }
 winit-core = { version = "=0.31.0-beta.2", default-features = false }
 
-# Keeps the area around the pill transparent, see vendor/softbuffer/MICFLOAT.md.
+# softbuffer keeps the area around the pill transparent, and fontdb lets the
+# pill load one font only: see MICFLOAT.md in each folder.
 [patch.crates-io]
 softbuffer = { path = "vendor/softbuffer" }
+fontdb = { path = "vendor/fontdb" }
 
 # Kept light on memory on purpose: builds must fit an 8 GB laptop.
 [profile.release]
