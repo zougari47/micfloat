@@ -6,6 +6,8 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use crate::words::Pair;
+
 const HEADER: &str = "# MicFloat settings. The Settings window writes this file.\n";
 
 /// A missing key gets its default and an unknown key is ignored, so files
@@ -17,6 +19,9 @@ pub struct Settings {
     pub paste_automatically: bool,
     /// The id of the speech model to use, from the catalogue in `models`.
     pub model: String,
+    /// The user's own words, see `words`. Last, because TOML wants lists of
+    /// tables after the plain keys.
+    pub words: Vec<Pair>,
 }
 
 impl Default for Settings {
@@ -24,6 +29,7 @@ impl Default for Settings {
         Self {
             paste_automatically: true,
             model: crate::models::DEFAULT.into(),
+            words: Vec::new(),
         }
     }
 }
@@ -114,6 +120,13 @@ mod tests {
         dir
     }
 
+    fn pair(heard: &str, write: &str) -> Pair {
+        Pair {
+            heard: heard.into(),
+            write: write.into(),
+        }
+    }
+
     fn names(dir: &Path) -> Vec<String> {
         let mut names: Vec<String> = fs::read_dir(dir)
             .unwrap()
@@ -130,6 +143,7 @@ mod tests {
         assert_eq!(settings, Settings::default());
         assert!(settings.paste_automatically);
         assert_eq!(settings.model, "moonshine-base-en");
+        assert!(settings.words.is_empty());
         assert!(names(&dir).is_empty());
         fs::remove_dir_all(&dir).unwrap();
     }
@@ -184,6 +198,7 @@ mod tests {
         let settings = Settings {
             paste_automatically: false,
             model: "parakeet-tdt-0.6b-v2-en".into(),
+            words: vec![pair("mic float", "MicFloat"), pair("say \"hi\"", "")],
         };
         settings.save_to(&path).unwrap();
         assert_eq!(Settings::load_from(&path), settings);
@@ -194,6 +209,23 @@ mod tests {
         let text = fs::read_to_string(&path).unwrap();
         assert!(text.starts_with('#') && text.contains("paste_automatically = true"));
         assert!(text.contains("model = \"moonshine-base-en\""));
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn words_are_saved_in_a_form_that_is_easy_to_read() {
+        let dir = dir("words");
+        let path = dir.join("settings.toml");
+        let settings = Settings {
+            words: vec![pair("mic float", "MicFloat"), pair("tory", "Tauri")],
+            ..Settings::default()
+        };
+        settings.save_to(&path).unwrap();
+        let text = fs::read_to_string(&path).unwrap();
+        let words = "\n[[words]]\nheard = \"mic float\"\nwrite = \"MicFloat\"\n\n\
+                     [[words]]\nheard = \"tory\"\nwrite = \"Tauri\"\n";
+        assert!(text.ends_with(words), "{text}");
+        assert_eq!(Settings::load_from(&path), settings);
         fs::remove_dir_all(&dir).unwrap();
     }
 }

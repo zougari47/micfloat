@@ -6,14 +6,15 @@ mod look;
 mod pages;
 mod switch;
 mod widgets;
+mod word_list;
 
 use std::sync::Mutex;
 
 use iced::futures::channel::mpsc::unbounded;
 use iced::keyboard::{self, Key, key::Named};
-use iced::widget::{Space, button, column, container, row, scrollable, text};
+use iced::widget::{Space, button, column, container, operation, row, scrollable, text};
 use iced::window::{self, settings::PlatformSpecific};
-use iced::{Element, Length, Size, Task, Theme, theme};
+use iced::{Element, Event, Length, Size, Subscription, Task, Theme, event, mouse, theme};
 
 use crate::download;
 use crate::linux::instance::{self, Claim};
@@ -22,10 +23,13 @@ use crate::settings::Settings;
 use library::{Action, Library};
 use look::Look;
 use pages::{Context, Page};
+use word_list::WordList;
 
 const SIZE: Size = Size::new(760.0, 520.0);
 const MIN_SIZE: Size = Size::new(560.0, 380.0);
 const SIDEBAR_WIDTH: f32 = 196.0;
+/// No text field has this id, so focusing it takes the keyboard from all.
+const NO_FIELD: &str = "no field";
 
 #[derive(Debug, Clone)]
 pub enum Message {
@@ -37,7 +41,14 @@ pub enum Message {
     Model(usize, Action),
     /// News from a download: the model, which of its downloads, and what.
     Download(usize, u32, download::Event),
+    /// Something typed or pressed on the My words page.
+    Words(word_list::Action),
     Key(keyboard::Event),
+    /// Tab or Shift+Tab was pressed, and the keyboard was in this text field
+    /// of the page.
+    Tab(bool, Option<usize>),
+    /// A mouse button went down somewhere in the window.
+    Click,
     /// The Settings were started again, maybe with the name of a page.
     Launched(String),
     /// The desktop went dark or light.
@@ -75,6 +86,7 @@ pub fn run(page: Option<&str>) -> Result<i32, String> {
         let state = State {
             settings: Settings::load(),
             library: Library::new(linux::models_dir(), downloads.clone()),
+            words: WordList::default(),
             page: first_page,
             focus: None,
             look: Look::new(color_scheme::is_dark(), font),
@@ -91,7 +103,15 @@ pub fn run(page: Option<&str>) -> Result<i32, String> {
             background_color: state.look.window,
             text_color: state.look.ink,
         })
-        .subscription(|_| keyboard::listen().map(Message::Key))
+        .subscription(|_| {
+            Subscription::batch([
+                keyboard::listen().map(Message::Key),
+                event::listen_with(|event, _, _| match event {
+                    Event::Mouse(mouse::Event::ButtonPressed(_)) => Some(Message::Click),
+                    _ => None,
+                }),
+            ])
+        })
         .window(window::Settings {
             size: SIZE,
             min_size: Some(MIN_SIZE),
@@ -113,9 +133,22 @@ pub fn run(page: Option<&str>) -> Result<i32, String> {
     Ok(0)
 }
 
+/// Which of these text fields the keyboard is in, by its place in the list.
+fn focused_field(fields: &'static [&'static str]) -> Task<Option<usize>> {
+    fields
+        .iter()
+        .enumerate()
+        .fold(Task::done(None), |found, (index, id)| {
+            found.then(move |found: Option<usize>| {
+                operation::is_focused(*id).map(move |is| found.or(is.then_some(index)))
+            })
+        })
+}
+
 struct State {
     settings: Settings,
     library: Library,
+    words: WordList,
     /// An index into `pages::ALL`.
     page: usize,
     /// What the keyboard is on: first the page names, then the controls of the
@@ -152,13 +185,40 @@ impl State {
                     self.save();
                 }
             }
+            Message::Words(action) => {
+                self.focus = None;
+                let outcome = self.words.act(action, &mut self.settings);
+                if outcome.changed {
+                    self.save();
+                }
+                if let Some(field) = outcome.focus {
+                    let fields = self.page().fields;
+                    let control = fields.iter().position(|id| *id == field);
+                    self.focus = control.map(|control| pages::ALL.len() + control);
+                    return operation::focus(field);
+                }
+            }
             Message::Key(keyboard::Event::KeyPressed { key, modifiers, .. }) => match key {
-                Key::Named(Named::Tab) => self.move_focus(!modifiers.shift()),
-                Key::Named(Named::Enter | Named::Space) => self.press_focused(),
+                Key::Named(Named::Tab) => {
+                    let forward = !modifiers.shift();
+                    // A click may have put the keyboard in a text field.
+                    return focused_field(self.page().fields)
+                        .map(move |field| Message::Tab(forward, field));
+                }
+                Key::Named(Named::Enter | Named::Space) => return self.press_focused(),
                 Key::Named(Named::Escape) => self.focus = None,
                 _ => {}
             },
             Message::Key(_) => {}
+            Message::Tab(forward, field) => {
+                if let Some(field) = field {
+                    self.focus = Some(pages::ALL.len() + field);
+                }
+                self.move_focus(forward);
+                return self.focus_field();
+            }
+            // The ring is for the keyboard. A text field shows its own.
+            Message::Click => self.focus = None,
             Message::Launched(page) => {
                 if let Some(page) = pages::find(&page) {
                     self.page = page;
@@ -195,6 +255,7 @@ impl State {
         Context {
             settings: &self.settings,
             library: &self.library,
+            words: &self.words,
             look: self.look,
             focus: self
                 .focus
@@ -212,20 +273,38 @@ impl State {
         });
     }
 
-    fn press_focused(&mut self) {
-        let Some(focus) = self.focus else { return };
+    /// Gives the keyboard to the text field that the focus is on, or takes it
+    /// from all of them.
+    fn focus_field(&self) -> Task<Message> {
+        let fields = self.page().fields;
+        if fields.is_empty() {
+            return Task::none();
+        }
+        let field = self
+            .focus
+            .and_then(|focus| focus.checked_sub(pages::ALL.len()))
+            .and_then(|control| fields.get(control));
+        operation::focus(field.copied().unwrap_or(NO_FIELD))
+    }
+
+    fn press_focused(&mut self) -> Task<Message> {
+        let Some(focus) = self.focus else {
+            return Task::none();
+        };
         match focus.checked_sub(pages::ALL.len()) {
             None => self.page = focus,
             Some(control) => {
                 let mut controls = (self.page().controls)(&self.context());
                 if control < controls.len() {
-                    // None of them starts a task.
-                    let _ = self.update(controls.swap_remove(control));
-                    // A click takes the focus away, a key keeps it.
-                    self.focus = Some(focus);
+                    let task = self.update(controls.swap_remove(control));
+                    // A click takes the focus away, a key keeps it, unless
+                    // the press moved it to a text field.
+                    self.focus = self.focus.or(Some(focus));
+                    return task;
                 }
             }
         }
+        Task::none()
     }
 
     fn view(&self) -> Element<'_, Message> {

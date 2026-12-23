@@ -6,7 +6,7 @@
 
 use iced::font::{Family, Weight};
 use iced::theme::Palette;
-use iced::widget::{button, container, progress_bar, scrollable};
+use iced::widget::{button, container, progress_bar, scrollable, text_input};
 use iced::{Border, Color, Font, Theme, border};
 
 use super::widgets::Role;
@@ -44,6 +44,8 @@ pub struct Look {
     pub main_hover: Color,
     /// Behind a small label such as "In use".
     pub badge: Color,
+    /// Behind selected text in a text field.
+    pub selection: Color,
     pub switch_on: Color,
     pub switch_off: Color,
     pub knob_on: Color,
@@ -78,6 +80,7 @@ impl Look {
                 error: Color::from_rgb8(0xff, 0x7b, 0x72),
                 main_hover: Color::from_rgb8(0xd9, 0xd2, 0xc2),
                 badge: Color::from_rgb8(0x45, 0x40, 0x3a),
+                selection: Color::from_rgb8(0x5e, 0x4b, 0x33),
                 switch_on: Color::from_rgb8(0xf4, 0xee, 0xdf),
                 switch_off: Color::from_rgb8(0x4a, 0x45, 0x3f),
                 knob_on: Color::from_rgb8(0x24, 0x22, 0x20),
@@ -100,6 +103,7 @@ impl Look {
                 error: Color::from_rgb8(0xc0, 0x2b, 0x2b),
                 main_hover: Color::from_rgb8(0x4a, 0x44, 0x3c),
                 badge: Color::from_rgb8(0xe0, 0xd8, 0xc7),
+                selection: Color::from_rgb8(0xf0, 0xd9, 0xb5),
                 switch_on: Color::from_rgb8(0x2b, 0x27, 0x22),
                 switch_off: Color::from_rgb8(0xcf, 0xc3, 0xa9),
                 knob_on: Color::from_rgb8(0xff, 0xfd, 0xf7),
@@ -232,6 +236,41 @@ impl Look {
             },
             snap: true,
             ..button::Style::default()
+        }
+    }
+
+    /// A small button with only a sign on it.
+    pub fn icon(&self, focused: bool, status: button::Status) -> button::Style {
+        let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
+        button::Style {
+            background: hovered.then(|| self.row_hover.into()),
+            border: Border {
+                color: if focused { self.focus } else { Color::TRANSPARENT },
+                width: 2.0,
+                radius: 99.0.into(),
+            },
+            ..button::Style::default()
+        }
+    }
+
+    /// A text field, set a little into its card.
+    pub fn field(&self, status: text_input::Status) -> text_input::Style {
+        let (color, width) = match status {
+            text_input::Status::Focused { .. } => (self.focus, 2.0),
+            text_input::Status::Hovered => (self.faint, 1.0),
+            text_input::Status::Active | text_input::Status::Disabled => (self.switch_off, 1.0),
+        };
+        text_input::Style {
+            background: self.window.into(),
+            border: Border {
+                color,
+                width,
+                radius: BUTTON_RADIUS.into(),
+            },
+            icon: self.muted,
+            placeholder: self.faint,
+            value: self.ink,
+            selection: self.selection,
         }
     }
 

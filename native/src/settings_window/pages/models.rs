@@ -12,6 +12,7 @@ pub const PAGE: Page = Page {
     name: "Models",
     view,
     controls,
+    fields: &[],
 };
 
 type Part = Element<'static, Message>;
@@ -85,7 +86,7 @@ fn view(context: &Context) -> Element<'static, Message> {
     } else {
         "A model turns your voice into text. Download one to start dictating."
     };
-    let mut parts = vec![words(
+    let mut parts = vec![widgets::line(
         intro,
         if in_use.is_some() {
             look.muted
@@ -108,20 +109,8 @@ fn view(context: &Context) -> Element<'static, Message> {
         "Models use {} of disk space. Nothing is downloaded unless you ask.",
         megabytes(context.library.disk_use())
     );
-    parts.push(words(disk_use, look.faint));
+    parts.push(widgets::line(disk_use, look.faint));
     widgets::page(parts)
-}
-
-/// A line of small text outside the cards.
-fn words(words: impl text::IntoFragment<'static>, colour: iced::Color) -> Part {
-    container(
-        text(words)
-            .size(look::SMALL)
-            .color(colour)
-            .line_height(1.45),
-    )
-    .padding([2, 6])
-    .into()
 }
 
 fn card(context: &Context, index: usize, model: &Model, in_use: bool, control: &mut usize) -> Part {

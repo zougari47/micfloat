@@ -1,8 +1,8 @@
 //! The parts that pages are built from.
 
-use iced::widget::canvas::{self, Canvas, Frame, Path};
-use iced::widget::{Space, button, column, container, progress_bar, row, text};
-use iced::{Element, Length, Point, Rectangle, Renderer, Size, Theme, mouse};
+use iced::widget::canvas::{self, Canvas, Frame, Path, Stroke};
+use iced::widget::{Space, button, column, container, progress_bar, row, text, text_input};
+use iced::{Color, Element, Length, Point, Rectangle, Renderer, Size, Theme, mouse};
 
 use super::Message;
 use super::look::{self, Look};
@@ -25,6 +25,18 @@ pub fn heading(look: Look, words: &'static str) -> Part {
             ..iced::Padding::ZERO
         })
         .into()
+}
+
+/// A line of small text outside the cards.
+pub fn line(words: impl text::IntoFragment<'static>, colour: Color) -> Part {
+    container(
+        text(words)
+            .size(look::SMALL)
+            .color(colour)
+            .line_height(1.45),
+    )
+    .padding([2, 6])
+    .into()
 }
 
 /// A soft box around rows, with a thin line between them.
@@ -129,6 +141,73 @@ pub fn link(look: Look, label: &'static str, focused: bool, message: Message) ->
         .on_press(message)
         .style(move |_, status| look.link(focused, status))
         .into()
+}
+
+/// One line of text to type in. `on_submit` is what Enter does.
+pub fn field(
+    look: Look,
+    id: &'static str,
+    placeholder: &str,
+    value: &str,
+    on_input: fn(String) -> Message,
+    on_submit: Message,
+) -> Part {
+    text_input(placeholder, value)
+        .id(id)
+        .on_input(on_input)
+        .on_submit(on_submit)
+        .padding([8, 10])
+        .style(move |_, status| look.field(status))
+        .into()
+}
+
+/// A small round button with a cross, which takes something out of a list.
+pub fn remove(look: Look, focused: bool, message: Message) -> Part {
+    let cross = Canvas::new(Cross(look)).width(REMOVE).height(REMOVE);
+    button(cross)
+        .padding(0)
+        .on_press(message)
+        .style(move |_, status| look.icon(focused, status))
+        .into()
+}
+
+const REMOVE: f32 = 28.0;
+
+struct Cross(Look);
+
+impl canvas::Program<Message> for Cross {
+    type State = ();
+
+    fn draw(
+        &self,
+        _state: &(),
+        renderer: &Renderer,
+        _theme: &Theme,
+        bounds: Rectangle,
+        cursor: mouse::Cursor,
+    ) -> Vec<canvas::Geometry> {
+        let mut frame = Frame::new(renderer, bounds.size());
+        let centre = frame.center();
+        let arm = 4.0;
+        let cross = Path::new(|path| {
+            path.move_to(Point::new(centre.x - arm, centre.y - arm));
+            path.line_to(Point::new(centre.x + arm, centre.y + arm));
+            path.move_to(Point::new(centre.x + arm, centre.y - arm));
+            path.line_to(Point::new(centre.x - arm, centre.y + arm));
+        });
+        // The cross fills the button, so this is the button's hover too.
+        let colour = if cursor.is_over(bounds) {
+            self.0.error
+        } else {
+            self.0.muted
+        };
+        let stroke = Stroke::default()
+            .with_width(1.5)
+            .with_color(colour)
+            .with_line_cap(canvas::LineCap::Round);
+        frame.stroke(&cross, stroke);
+        vec![frame.into_geometry()]
+    }
 }
 
 /// A small label that tells the state of something.

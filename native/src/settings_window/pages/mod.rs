@@ -4,12 +4,14 @@
 mod about;
 mod general;
 mod models;
+mod words;
 
 use iced::Element;
 
 use super::Message;
 use super::library::Library;
 use super::look::Look;
+use super::word_list::WordList;
 use crate::settings::Settings;
 
 pub struct Page {
@@ -19,19 +21,22 @@ pub struct Page {
     pub view: fn(&Context) -> Element<'static, Message>,
     /// What Enter does on each control that Tab stops at, in that order.
     pub controls: fn(&Context) -> Vec<Message>,
+    /// The ids of the page's text fields. They are its first controls.
+    pub fields: &'static [&'static str],
 }
 
 /// What a page is drawn from.
 pub struct Context<'a> {
     pub settings: &'a Settings,
     pub library: &'a Library,
+    pub words: &'a WordList,
     pub look: Look,
     /// Which of the page's controls the keyboard is on.
     pub focus: Option<usize>,
 }
 
 /// In the order of the sidebar.
-pub const ALL: &[Page] = &[general::PAGE, models::PAGE, about::PAGE];
+pub const ALL: &[Page] = &[general::PAGE, models::PAGE, words::PAGE, about::PAGE];
 
 /// The place in `ALL` of the page with this name, in small or big letters.
 pub fn find(name: &str) -> Option<usize> {
@@ -47,6 +52,8 @@ mod tests {
         assert_eq!(find("general"), Some(0));
         assert_eq!(find("models"), Some(1));
         assert_eq!(find("Models"), Some(1));
+        assert_eq!(find("my words"), Some(2));
+        assert_eq!(find("about"), Some(ALL.len() - 1));
         assert_eq!(find(""), None);
         assert_eq!(find("model"), None);
     }

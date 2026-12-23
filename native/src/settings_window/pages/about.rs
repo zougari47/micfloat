@@ -7,6 +7,7 @@ pub const PAGE: Page = Page {
     name: "About",
     view,
     controls: |_| Vec::new(),
+    fields: &[],
 };
 
 fn view(context: &Context) -> Element<'static, Message> {

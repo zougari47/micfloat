@@ -16,6 +16,7 @@ use crate::models::Kind;
 use crate::settings::Settings;
 use crate::timing;
 use crate::transcribe::Worker;
+use crate::words;
 
 /// How often new audio is looked at.
 const LISTEN_INTERVAL: Duration = Duration::from_millis(100);
@@ -142,7 +143,9 @@ fn dictate(
     timing::mark("last piece cut");
     let text = worker.finish().map_err(no_model)?;
     timing::mark("transcribed");
-    if text.is_empty() {
+    let text = words::replace(text, &settings.words);
+    // The user's words can take out all that was said.
+    if text.trim().is_empty() {
         return Ok(Some("Didn't hear you"));
     }
 

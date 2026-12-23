@@ -12,6 +12,7 @@ mod timing;
 mod transcribe;
 mod trim;
 mod voice;
+mod words;
 
 use std::io::Write;
 use std::path::PathBuf;
@@ -121,7 +122,8 @@ fn transcribe_file(file: &str, threads: i32) -> Result<i32, String> {
     let wave = sherpa_onnx::Wave::read(file).ok_or_else(|| format!("could not read {file}"))?;
     let sample_rate = wave.sample_rate() as u32;
     let start = Instant::now();
-    let (model_dir, kind) = model(&Settings::load())?.ok_or(NO_MODEL)?;
+    let settings = Settings::load();
+    let (model_dir, kind) = model(&settings)?.ok_or(NO_MODEL)?;
     let transcriber = Transcriber::load(&model_dir, kind, threads)?;
     let loaded = start.elapsed();
     let mut listener = Listener::new(sample_rate);
@@ -133,7 +135,8 @@ fn transcribe_file(file: &str, threads: i32) -> Result<i32, String> {
         .map(|piece| transcriber.transcribe(piece))
         .collect();
     let transcribed = start.elapsed() - loaded - listened;
-    println!("{}", transcribe::join(&texts));
+    let text = words::replace(transcribe::join(&texts), &settings.words);
+    println!("{text}");
     let lengths: Vec<String> = pieces
         .iter()
         .map(|piece| format!("{:.1}", piece.len() as f32 / audio::MODEL_RATE as f32))
