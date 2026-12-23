@@ -78,6 +78,9 @@ pub enum Message {
     Tab(bool, Option<usize>),
     /// A mouse button went down somewhere in the window.
     Click,
+    /// The text field of the page that the keyboard is in, asked after a
+    /// click, or none after Escape in a field.
+    Field(Option<usize>),
     /// The Settings were started again, maybe with the name of a page.
     Launched(String),
     /// The desktop went dark or light.
@@ -160,8 +163,14 @@ pub fn run(page: Option<&str>) -> Result<i32, String> {
         .subscription(|_| {
             Subscription::batch([
                 keyboard::listen().map(Message::Key),
-                event::listen_with(|event, _, _| match event {
+                event::listen_with(|event, status, _| match event {
                     Event::Mouse(mouse::Event::ButtonPressed(_)) => Some(Message::Click),
+                    // Only a text field takes Escape for itself, and it
+                    // lets go of the keyboard with it.
+                    Event::Keyboard(keyboard::Event::KeyPressed {
+                        key: Key::Named(Named::Escape),
+                        ..
+                    }) if status == event::Status::Captured => Some(Message::Field(None)),
                     _ => None,
                 }),
             ])
@@ -293,10 +302,22 @@ impl State {
                     self.focus = Some(pages::ALL.len() + self.page().before_fields + field);
                 }
                 self.move_focus(forward);
+                if field.is_some() {
+                    self.left_field();
+                }
                 return Task::batch([self.focus_field(), self.show_focused()]);
             }
             // The ring is for the keyboard. A text field shows its own.
-            Message::Click => self.focus = None,
+            Message::Click => {
+                self.focus = None;
+                // The click may have taken the keyboard out of a field.
+                return focused_field(self.page().fields).map(Message::Field);
+            }
+            Message::Field(Some(_)) => {}
+            Message::Field(None) => {
+                self.focus = None;
+                self.left_field();
+            }
             Message::Launched(page) => {
                 if let Some(page) = pages::find(&page) {
                     self.page = page;
@@ -362,6 +383,15 @@ impl State {
         self.helper_watch.look_again();
         if let Err(error) = switched {
             self.problem = Some(error.to_string());
+        }
+    }
+
+    /// The keyboard is in no text field of the page. Only the colour of the
+    /// Pill page cares: it is then written the usual way.
+    fn left_field(&mut self) {
+        let left = pill_form::Action::Left;
+        if self.pill.act(left, &mut self.settings.pill).changed {
+            self.save();
         }
     }
 

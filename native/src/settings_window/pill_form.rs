@@ -52,6 +52,9 @@ pub enum Action {
     Typed(String),
     /// Enter in the field.
     Entered,
+    /// The keyboard is not in the field: a click somewhere else, Tab or
+    /// Escape took it out, or it never was there.
+    Left,
     /// Puts the keyboard in the field.
     Focus,
     /// Does nothing, for the place of the slider among the controls.
@@ -150,13 +153,17 @@ impl PillForm {
                     outcome.changed = true;
                 }
             }
-            Action::Entered => {
+            // Leaving the field ends the typing as Enter does.
+            Action::Entered | Action::Left => {
                 if let Some(own) = self.editing {
-                    if let Some(rgb) = Rgb::parse(&self.hex) {
+                    if let Some(rgb) = Rgb::parse(&self.hex)
+                        && rgb != own.of(pill)
+                    {
                         self.take(own, rgb, pill);
                         outcome.changed = true;
                     }
-                    // What was typed is now the colour, or was none.
+                    // What was typed is now the colour, or was none: the
+                    // field shows the colour as it is always written.
                     self.hex = own.of(pill).hex();
                 }
             }
@@ -348,9 +355,44 @@ mod tests {
         assert_eq!(form.hex, "#00aaff");
         assert_eq!(pill.custom_background, Rgb(0x00, 0xaa, 0xff));
 
+        // Enter on the colour that is there already saves nothing.
+        assert!(!form.act(Action::Entered, &mut pill).changed);
+
         assert_eq!(form.act(Action::Focus, &mut pill).focus, Some(HEX));
         form.act(Action::Edit(OwnColor::Background), &mut pill);
         assert_eq!(form.act(Action::Focus, &mut pill).focus, None);
+    }
+
+    #[test]
+    fn leaving_the_field_writes_the_colour_the_usual_way() {
+        let (mut form, mut pill) = open();
+        // A whole colour counts while it is typed, and the text stays as
+        // the user wrote it until the field is left.
+        assert!(form.act(Action::Typed("FFD166".into()), &mut pill).changed);
+        assert_eq!(form.hex, "FFD166");
+        assert!(!form.act(Action::Left, &mut pill).changed);
+        assert_eq!(form.hex, "#ffd166");
+        assert_eq!(pill.custom_background, Rgb(0xff, 0xd1, 0x66));
+
+        // The short form is taken when the field is left, as with Enter.
+        form.act(Action::Typed("135".into()), &mut pill);
+        assert_eq!(pill.custom_background, Rgb(0xff, 0xd1, 0x66));
+        assert!(form.act(Action::Left, &mut pill).changed);
+        assert_eq!(form.hex, "#113355");
+        assert_eq!(pill.custom_background, Rgb(0x11, 0x33, 0x55));
+
+        // Half a colour is dropped, and leaving again changes nothing.
+        form.act(Action::Typed("#1f2a".into()), &mut pill);
+        for _ in 0..2 {
+            assert!(!form.act(Action::Left, &mut pill).changed);
+            assert_eq!(form.hex, "#113355");
+            assert_eq!(pill.custom_background, Rgb(0x11, 0x33, 0x55));
+        }
+
+        // With the picker closed there is no field to leave.
+        let (mut form, mut pill) = (PillForm::default(), Pill::default());
+        assert!(!form.act(Action::Left, &mut pill).changed);
+        assert_eq!((form, pill), (PillForm::default(), Pill::default()));
     }
 
     #[test]
