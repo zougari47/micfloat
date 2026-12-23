@@ -356,6 +356,21 @@ impl Look {
         }
     }
 
+    /// A key of the keyboard, with its name on it.
+    pub fn key_cap(&self) -> container::Style {
+        container::Style {
+            background: Some(self.window.into()),
+            text_color: Some(self.ink),
+            border: Border {
+                color: self.switch_off,
+                width: 1.0,
+                radius: 6.0.into(),
+            },
+            snap: true,
+            ..container::Style::default()
+        }
+    }
+
     pub fn badge(&self) -> container::Style {
         container::Style {
             background: Some(self.badge.into()),

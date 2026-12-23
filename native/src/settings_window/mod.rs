@@ -19,17 +19,18 @@ use iced::window::{self, settings::PlatformSpecific};
 use iced::{Element, Event, Length, Size, Subscription, Task, Theme, event, mouse, theme};
 
 use crate::download;
+use crate::helper::remote::{self, Seen, Watch};
 use crate::linux::instance::{self, Claim};
 use crate::linux::key_file::KeyFile;
 use crate::linux::{self, APP_ID, color_scheme};
-use crate::settings::{self, PillColor, PillPosition, PillSize, Settings};
+use crate::settings::{self, PillColor, PillPosition, PillSize, Settings, ShortcutMode};
 use key_form::KeyForm;
 use library::{Action, Library};
 use look::Look;
 use pages::{Context, Page};
 use word_list::WordList;
 
-const SIZE: Size = Size::new(760.0, 520.0);
+const SIZE: Size = Size::new(760.0, 560.0);
 const MIN_SIZE: Size = Size::new(560.0, 380.0);
 const SIDEBAR_WIDTH: f32 = 196.0;
 /// No text field has this id, so focusing it takes the keyboard from all.
@@ -52,6 +53,9 @@ pub enum Message {
     /// Something typed or pressed on the Online page, or an answer of the
     /// service.
     Online(key_form::Action),
+    /// A click in the shortcut's part of the General page, or news of the
+    /// helper.
+    Shortcut(ShortcutAction),
     Key(keyboard::Event),
     /// Tab or Shift+Tab was pressed, and the keyboard was in this text field
     /// of the page.
@@ -62,6 +66,18 @@ pub enum Message {
     Launched(String),
     /// The desktop went dark or light.
     Dark(bool),
+}
+
+#[derive(Debug, Clone)]
+pub enum ShortcutAction {
+    /// Switch the helper on or off.
+    Toggle,
+    Mode(ShortcutMode),
+    /// The button next to the key: change the key, or start a helper that
+    /// does not run.
+    Key,
+    /// What the helper is doing has changed.
+    Seen(Seen),
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -98,6 +114,7 @@ pub fn run(page: Option<&str>) -> Result<i32, String> {
     let launched = sender.clone();
     let downloads = sender.clone();
     let answers = sender.clone();
+    let helper = sender.clone();
     instance
         .on_launch(move |page| {
             let _ = launched.unbounded_send(Message::Launched(page));
@@ -110,11 +127,20 @@ pub fn run(page: Option<&str>) -> Result<i32, String> {
     let font = look::font(color_scheme::ui_font());
     let messages = Mutex::new(Some(messages));
     let boot = move || {
+        let settings = Settings::load();
+        // The shortcut is on until the user turns it off, so opening the
+        // Settings is also what makes it work the first time.
+        let helper = helper.clone();
+        let helper_watch = remote::watch(settings.shortcut.enabled, move |seen| {
+            let _ = helper.unbounded_send(Message::Shortcut(ShortcutAction::Seen(seen)));
+        });
         let state = State {
-            settings: Settings::load(),
+            settings,
             library: Library::new(linux::models_dir(), downloads.clone()),
             words: WordList::default(),
             key: KeyForm::new(KeyFile::of_user(), answers.clone()),
+            helper: None,
+            helper_watch,
             page: first_page,
             focus: None,
             look: Look::new(color_scheme::is_dark(), font),
@@ -178,6 +204,10 @@ struct State {
     library: Library,
     words: WordList,
     key: KeyForm,
+    /// What was last seen of the shortcut's helper. Nothing until it has
+    /// been looked at, and again after it was switched.
+    helper: Option<Seen>,
+    helper_watch: Watch,
     /// An index into `pages::ALL`.
     page: usize,
     /// What the keyboard is on: first the page names, then the controls of the
@@ -233,6 +263,12 @@ impl State {
                 let outcome = self.key.act(action, &mut self.settings);
                 return self.follow(outcome);
             }
+            // News of the helper is no click: the focus stays.
+            Message::Shortcut(ShortcutAction::Seen(seen)) => self.helper = Some(seen),
+            Message::Shortcut(action) => {
+                self.focus = None;
+                self.shortcut(action);
+            }
             Message::Key(keyboard::Event::KeyPressed { key, modifiers, .. }) => match key {
                 Key::Named(Named::Tab) => {
                     let forward = !modifiers.shift();
@@ -286,6 +322,42 @@ impl State {
         self.problem = self.settings.save().err().map(|error| error.to_string());
     }
 
+    fn shortcut(&mut self, action: ShortcutAction) {
+        let switched = match action {
+            ShortcutAction::Toggle => {
+                let shortcut = &mut self.settings.shortcut;
+                shortcut.enabled = !shortcut.enabled;
+                let on = shortcut.enabled;
+                self.save();
+                if on {
+                    remote::turn_on()
+                } else {
+                    remote::turn_off()
+                }
+            }
+            ShortcutAction::Mode(mode) => {
+                self.settings.shortcut.mode = mode;
+                self.save();
+                return;
+            }
+            ShortcutAction::Key if self.helper.as_ref().is_some_and(|helper| helper.running) => {
+                remote::configure();
+                return;
+            }
+            ShortcutAction::Key => remote::turn_on(),
+            ShortcutAction::Seen(seen) => {
+                self.helper = Some(seen);
+                return;
+            }
+        };
+        // What was seen is of the helper before the switch.
+        self.helper = None;
+        self.helper_watch.look_again();
+        if let Err(error) = switched {
+            self.problem = Some(error.to_string());
+        }
+    }
+
     /// Does what an action of a page with text fields led to: saves the
     /// settings and moves the keyboard.
     fn follow(&mut self, outcome: word_list::Outcome) -> Task<Message> {
@@ -307,6 +379,7 @@ impl State {
             library: &self.library,
             words: &self.words,
             key: &self.key,
+            helper: self.helper.as_ref(),
             look: self.look,
             focus: self
                 .focus

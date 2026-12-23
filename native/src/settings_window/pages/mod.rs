@@ -15,6 +15,7 @@ use super::key_form::KeyForm;
 use super::library::Library;
 use super::look::Look;
 use super::word_list::WordList;
+use crate::helper::remote::Seen;
 use crate::settings::Settings;
 
 pub struct Page {
@@ -37,6 +38,9 @@ pub struct Context<'a> {
     pub library: &'a Library,
     pub words: &'a WordList,
     pub key: &'a KeyForm,
+    /// What is known about the helper that waits for the shortcut. Nothing
+    /// until it has been looked at.
+    pub helper: Option<&'a Seen>,
     pub look: Look,
     /// Which of the page's controls the keyboard is on.
     pub focus: Option<usize>,

@@ -1,5 +1,6 @@
 //! Everything that only works on Linux with Wayland.
 
+pub mod autostart;
 pub mod clipboard;
 pub mod clipboard_server;
 pub mod color_scheme;

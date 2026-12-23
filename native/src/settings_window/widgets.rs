@@ -104,6 +104,18 @@ pub fn switch_row(
     focused: bool,
     change: fn(&mut Settings),
 ) -> Part {
+    toggle_row(look, label, help, on, focused, Message::Change(change))
+}
+
+/// The same, for a switch that does more than change a setting.
+pub fn toggle_row(
+    look: Look,
+    label: &'static str,
+    help: &'static str,
+    on: bool,
+    focused: bool,
+    message: Message,
+) -> Part {
     let words = column![
         text(label).font(look.medium()),
         text(help).size(look::SMALL).color(look.muted).line_height(1.45),
@@ -114,7 +126,7 @@ pub fn switch_row(
     button(row![words, switch].spacing(16).align_y(iced::Center))
         .width(Length::Fill)
         .padding([10, 12])
-        .on_press(Message::Change(change))
+        .on_press(message)
         .style(move |_, status| look.row(status))
         .into()
 }
@@ -305,6 +317,43 @@ impl Cross {
     }
 }
 
+/// The keys of a shortcut, each drawn as a key of the keyboard. The shortcut
+/// is written as desktops write it, such as "Meta+M".
+pub fn key_caps(look: Look, shortcut: &str) -> Part {
+    let mut parts = row![].spacing(5).align_y(iced::Center);
+    for (index, key) in keys_of(shortcut).into_iter().enumerate() {
+        if index > 0 {
+            parts = parts.push(text("+").size(look::SMALL).color(look.faint));
+        }
+        let name = text(key.to_owned()).size(look::SMALL).font(look.medium());
+        parts = parts.push(
+            container(name)
+                .padding([3, 9])
+                .style(move |_| look.key_cap()),
+        );
+    }
+    parts.into()
+}
+
+/// The names of the keys in a shortcut: "Meta" and "M" in "Meta+M". Where
+/// the desktop gives several shortcuts, these are the keys of the first.
+fn keys_of(shortcut: &str) -> Vec<&str> {
+    let shortcut = shortcut.split(", ").next().unwrap_or_default();
+    let mut keys = Vec::new();
+    let mut start = 0;
+    for (place, character) in shortcut.char_indices() {
+        // A plus sign with no name before it is the plus key itself.
+        if character == '+' && place > start {
+            keys.push(&shortcut[start..place]);
+            start = place + 1;
+        }
+    }
+    if start < shortcut.len() {
+        keys.push(&shortcut[start..]);
+    }
+    keys
+}
+
 /// One of a few things to choose from.
 pub struct Choice {
     pub label: &'static str,
@@ -317,7 +366,12 @@ pub struct Choice {
 /// A few choices side by side, of which one is chosen. Narrower when there
 /// is little room.
 pub fn segmented(look: Look, choices: Vec<Choice>) -> Part {
-    let width = SEGMENT_WIDTH * choices.len() as f32;
+    segmented_of(look, choices, SEGMENT_WIDTH)
+}
+
+/// The same, for choices with longer names: each gets `segment_width`.
+pub fn segmented_of(look: Look, choices: Vec<Choice>, segment_width: f32) -> Part {
+    let width = segment_width * choices.len() as f32;
     let mut parts = row![].spacing(2);
     for choice in choices {
         let Choice {
@@ -404,5 +458,24 @@ impl Mark {
             );
             frame.fill(&bar, self.0.window);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::keys_of;
+
+    #[test]
+    fn a_shortcut_is_cut_into_its_keys() {
+        assert_eq!(keys_of("Meta+M"), ["Meta", "M"]);
+        assert_eq!(keys_of("Ctrl+Alt+Space"), ["Ctrl", "Alt", "Space"]);
+        assert_eq!(keys_of("F9"), ["F9"]);
+        assert_eq!(keys_of("Meta+Page Up"), ["Meta", "Page Up"]);
+        // The plus key, alone and in a shortcut.
+        assert_eq!(keys_of("+"), ["+"]);
+        assert_eq!(keys_of("Ctrl++"), ["Ctrl", "+"]);
+        // Two shortcuts for the same thing.
+        assert_eq!(keys_of("Meta+M, Ctrl+F9"), ["Meta", "M"]);
+        assert!(keys_of("").is_empty());
     }
 }

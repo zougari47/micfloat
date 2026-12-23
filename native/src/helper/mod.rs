@@ -7,6 +7,7 @@
 //! it. So the helper is not needed for dictating, and the two ways mix.
 
 pub mod presses;
+pub mod remote;
 pub mod status;
 
 use std::ffi::CString;
