@@ -53,29 +53,33 @@ impl Desktop {
 }
 
 /// The desktop of this process. An error says why there is none to work
-/// with.
+/// with. A desktop that was found stays the answer; after an error the
+/// next call looks again, for a desktop that was only not ready yet.
 pub fn current() -> Result<Desktop, String> {
-    static CURRENT: OnceLock<Result<Desktop, String>> = OnceLock::new();
-    CURRENT
-        .get_or_init(|| {
-            let set = |name| std::env::var_os(name).is_some_and(|value| !value.is_empty());
-            let forced = std::env::var(OVERRIDE).ok();
-            let seen = Seen {
-                forced: forced.as_deref(),
-                wayland: set("WAYLAND_DISPLAY"),
-                // A connection handed over by whoever started the program
-                // can be used once only: looking would use it up.
-                handed_over: set("WAYLAND_SOCKET"),
-                x11: set("DISPLAY"),
-            };
-            let chosen = choose(seen, look_at_wayland);
-            match &chosen {
-                Ok(desktop) => timing::mark(&format!("desktop is {desktop:?}")),
-                Err(error) => timing::mark(&format!("no desktop: {error}")),
-            }
-            chosen
-        })
-        .clone()
+    static CURRENT: OnceLock<Desktop> = OnceLock::new();
+    if let Some(desktop) = CURRENT.get() {
+        return Ok(*desktop);
+    }
+    let set = |name| std::env::var_os(name).is_some_and(|value| !value.is_empty());
+    let forced = std::env::var(OVERRIDE).ok();
+    let seen = Seen {
+        forced: forced.as_deref(),
+        wayland: set("WAYLAND_DISPLAY"),
+        // A connection handed over by whoever started the program can be
+        // used once only: looking would use it up.
+        handed_over: set("WAYLAND_SOCKET"),
+        x11: set("DISPLAY"),
+        session_is_wayland: std::env::var("XDG_SESSION_TYPE").is_ok_and(|kind| kind == "wayland"),
+    };
+    let chosen = choose(seen, look_at_wayland);
+    match &chosen {
+        Ok(desktop) => {
+            timing::mark(&format!("desktop is {desktop:?}"));
+            let _ = CURRENT.set(*desktop);
+        }
+        Err(error) => timing::mark(&format!("no desktop: {error}")),
+    }
+    chosen
 }
 
 /// Whether the Settings and other normal windows can open here. The error
@@ -100,6 +104,8 @@ struct Seen<'a> {
     handed_over: bool,
     /// `DISPLAY` is set.
     x11: bool,
+    /// The login says that this is a Wayland session.
+    session_is_wayland: bool,
 }
 
 /// What the Wayland desktop turned out to be.
@@ -141,6 +147,11 @@ fn choose(seen: Seen, look: impl FnOnce() -> Wayland) -> Result<Desktop, String>
              (DISPLAY is not set)"
                 .into(),
         ),
+        // The X11 display of a Wayland desktop that does not answer, or
+        // not yet, is no X11 session.
+        (Wayland::Unreachable, true) if seen.wayland && seen.session_is_wayland => {
+            Err("the Wayland desktop of this session does not answer".into())
+        }
         (Wayland::Unreachable, true) => Ok(Desktop::X11),
         (Wayland::Unreachable, false) => Err(
             "found no desktop: neither a Wayland desktop (WAYLAND_DISPLAY) nor an \
@@ -192,6 +203,7 @@ mod tests {
             wayland,
             handed_over: false,
             x11,
+            session_is_wayland: false,
         }
     }
 
@@ -222,6 +234,21 @@ mod tests {
         // A variable left behind by a Wayland session that is gone.
         let chosen = choose(seen(true, true), || Wayland::Unreachable);
         assert_eq!(chosen, Ok(Desktop::X11));
+    }
+
+    #[test]
+    fn a_wayland_session_that_does_not_answer_is_no_x11_session() {
+        // Its XWayland would take the keys of X11 windows only.
+        let session = |wayland| Seen {
+            session_is_wayland: true,
+            ..seen(wayland, true)
+        };
+        let chosen = choose(session(true), || Wayland::Unreachable);
+        assert!(chosen.unwrap_err().contains("does not answer"));
+        assert_eq!(choose(session(true), || Wayland::WithLayerShell), Ok(Desktop::LayerShell));
+        assert_eq!(choose(session(true), || Wayland::WithoutLayerShell), Ok(Desktop::XWayland));
+        // Without the variable there is no Wayland desktop to wait for.
+        assert_eq!(choose(session(false), never), Ok(Desktop::X11));
     }
 
     #[test]
