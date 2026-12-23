@@ -96,9 +96,6 @@ tell_about_desktop() {
             ;;
         x11)
             say "This is an X11 session: MicFloat uses X11 for its pill, the clipboard and the keys."
-            # Until the windows of the program are built for X11 too: see
-            # WINDOWS_ON_X11 in src/linux/desktop.rs.
-            warn "The Settings window of this version does not open in an X11 session yet. See \"X11 sessions\" in the README for what works."
             ;;
         unknown)
             warn "Could not see a desktop from here. MicFloat needs a desktop session, Wayland or X11."
@@ -152,6 +149,12 @@ package_hint() {
         libgcc_s.so.1) say "Debian/Ubuntu: libgcc-s1, Fedora: libgcc, Arch: gcc-libs" ;;
         libwayland-client.so.0) say "Debian/Ubuntu: libwayland-client0, Fedora: libwayland-client, Arch: wayland" ;;
         libxkbcommon.so.0) say "Debian/Ubuntu: libxkbcommon0, Fedora: libxkbcommon, Arch: libxkbcommon" ;;
+        libX11.so.6) say "Debian/Ubuntu: libx11-6, Fedora: libX11, Arch: libx11" ;;
+        libX11-xcb.so.1) say "Debian/Ubuntu: libx11-xcb1, Fedora: libX11-xcb, Arch: libx11" ;;
+        libxcb.so.1) say "Debian/Ubuntu: libxcb1, Fedora: libxcb, Arch: libxcb" ;;
+        libXcursor.so.1) say "Debian/Ubuntu: libxcursor1, Fedora: libXcursor, Arch: libxcursor" ;;
+        libXi.so.6) say "Debian/Ubuntu: libxi6, Fedora: libXi, Arch: libxi" ;;
+        libxkbcommon-x11.so.0) say "Debian/Ubuntu: libxkbcommon-x11-0, Fedora: libxkbcommon-x11, Arch: libxkbcommon-x11" ;;
         *) say "look for it in your package manager" ;;
     esac
 }
@@ -184,15 +187,25 @@ check_libraries() {
         exit 1
     fi
 
-    # These two are loaded when the program starts, so ldd does not list them.
-    # Every Wayland desktop has them; this only warns. An X11 session does
-    # without them.
+    # These are loaded while the program runs, so ldd does not list them.
+    # Every desktop of the kind has them; this only warns. In an X11 session
+    # only the windows of the program need them, not the pill.
+    case $DESKTOP_KIND in
+        x11)
+            loaded="libX11.so.6 libX11-xcb.so.1 libxcb.so.1 libXcursor.so.1 libXi.so.6 libxkbcommon.so.0 libxkbcommon-x11.so.0"
+            needed_for="needs for its Settings window"
+            ;;
+        *)
+            loaded="libwayland-client.so.0 libxkbcommon.so.0"
+            needed_for="needs to start"
+            ;;
+    esac
     listed=$(ldconfig -p 2>/dev/null || /sbin/ldconfig -p 2>/dev/null || true)
-    if [ -n "$listed" ] && [ "$DESKTOP_KIND" != x11 ]; then
-        for library in libwayland-client.so.0 libxkbcommon.so.0; do
+    if [ -n "$listed" ]; then
+        for library in $loaded; do
             case $listed in
                 *"$library"*) ;;
-                *) warn "Could not find $library, which MicFloat needs to start ($(package_hint "$library"))." ;;
+                *) warn "Could not find $library, which MicFloat $needed_for ($(package_hint "$library"))." ;;
             esac
         done
     fi
@@ -518,7 +531,7 @@ main() {
     say ""
     say "MicFloat${VERSION:+ $VERSION} is installed."
     case $DESKTOP_KIND in
-        x11) say "Next: see \"X11 sessions\" in the README. The command '$PROGRAM' starts a dictation, and again finishes it." ;;
+        x11) say "Next: open MicFloat from the app menu, choose a model, then hold Super+M and speak. \"X11 sessions\" in the README says how to take another key." ;;
         gnome) say "Next: open MicFloat from the app menu and choose a model. Its General page shows the key to hold while you speak, or how to give it one." ;;
         *) say "Next: open MicFloat from the app menu, choose a model, then hold Meta+M and speak." ;;
     esac
