@@ -20,6 +20,25 @@ const MIN_RANGE_DB: f32 = 12.0;
 /// What a mic that delivers only zeros measures.
 const NO_SOUND_DB: f32 = -100.0;
 
+/// The soft motions follow the voice through a second, slower step: quick
+/// to rise and slow to fall, which rounds off what the mic measures.
+const SWELL_RISE: f32 = 0.05;
+const SWELL_FALL: f32 = 0.3;
+const SOFT_ATTACK: f32 = 0.05;
+const SOFT_DECAY: f32 = 0.16;
+/// How much higher than in silence the middle bar gets while the bars
+/// breathe, and how long one breath takes.
+const BREATH: f32 = 0.11;
+const BREATH_SECONDS: f32 = 3.2;
+/// How high the wave is that runs along the bars while the text is made,
+/// how wide, and how long it takes from one end to the other.
+const THOUGHT: f32 = 0.42;
+const THOUGHT_WIDTH: f32 = 0.17;
+const THOUGHT_SECONDS: f32 = 1.25;
+/// How far outside the bars that wave starts and ends, so that it comes in
+/// and goes out and does not jump.
+const THOUGHT_RUN_UP: f32 = 0.4;
+
 /// The latest mic loudness in dBFS, written by the audio callback and read by
 /// the pill.
 pub struct Level(AtomicU32);
@@ -86,12 +105,25 @@ pub enum Motion {
     Pulse,
     /// A made-up voice, for showing the pill in the Settings.
     Demo,
+    /// The soft motions, for a pill that moves smoothly. No voice yet: the
+    /// bars breathe slowly, so that they never look frozen.
+    Breath,
+    /// The voice, rounder than `Voice`, over the breathing.
+    SoftVoice,
+    /// The made-up voice in the same way.
+    SoftDemo,
+    /// The text is being made: a wave runs along the bars.
+    Thought,
 }
 
 pub struct Bars {
     heights: [f32; BARS],
     time: f32,
     room: Room,
+    /// The voice as the soft motions follow it, from 0 to 1.
+    swell: f32,
+    /// The seconds that the text has been in the making.
+    thinking: f32,
 }
 
 impl Default for Bars {
@@ -100,6 +132,8 @@ impl Default for Bars {
             heights: [REST; BARS],
             time: 0.0,
             room: Room::default(),
+            swell: 0.0,
+            thinking: 0.0,
         }
     }
 }
@@ -130,15 +164,47 @@ impl Bars {
         ((height - REST) / (1.0 - REST)).clamp(0.0, 1.0)
     }
 
+    /// How bright the wave of `Motion::Thought` is at a place between the
+    /// first bar (0) and the last (1), from 0 to 1.
+    pub fn thought_at(&self, along: f32) -> f32 {
+        let run = 1.0 + 2.0 * THOUGHT_RUN_UP;
+        let crest = (self.thinking / THOUGHT_SECONDS).fract() * run - THOUGHT_RUN_UP;
+        let away = (along - crest) / THOUGHT_WIDTH;
+        (-away * away).exp()
+    }
+
+    /// Whether the soft motions hear no voice now, and only breathe.
+    pub fn is_calm(&self) -> bool {
+        self.swell < 0.02
+    }
+
     pub fn advance(&mut self, elapsed: Duration, motion: Motion, level: &Level) {
         let dt = elapsed.as_secs_f32().min(0.1);
         self.time += dt;
         let voice = match motion {
-            Motion::Voice => self.room.voice(level.get(), dt),
-            Motion::Demo => demo_voice(self.time),
-            Motion::Rest | Motion::Pulse => 0.0,
+            Motion::Voice | Motion::SoftVoice => self.room.voice(level.get(), dt),
+            Motion::Demo | Motion::SoftDemo => demo_voice(self.time),
+            Motion::Rest | Motion::Pulse | Motion::Breath | Motion::Thought => 0.0,
         };
-        for (i, height) in self.heights.iter_mut().enumerate() {
+        let soft = matches!(
+            motion,
+            Motion::Breath | Motion::SoftVoice | Motion::SoftDemo | Motion::Thought
+        );
+        if soft {
+            let constant = if voice > self.swell {
+                SWELL_RISE
+            } else {
+                SWELL_FALL
+            };
+            self.swell += (voice - self.swell) * (1.0 - (-dt / constant).exp());
+        } else {
+            self.swell = 0.0;
+        }
+        self.thinking = match motion {
+            Motion::Thought => self.thinking + dt,
+            _ => 0.0,
+        };
+        for i in 0..BARS {
             let target = match motion {
                 Motion::Rest => REST,
                 Motion::Voice | Motion::Demo => {
@@ -148,8 +214,21 @@ impl Bars {
                     let wave = (self.time * 5.0 - i as f32 * 0.4).sin() * 0.5 + 0.5;
                     REST + 0.28 * wave * wave
                 }
+                Motion::Breath | Motion::SoftVoice | Motion::SoftDemo => {
+                    let still = breath(i, self.time);
+                    still + (1.0 - still) * self.swell * flow(i, self.time)
+                }
+                Motion::Thought => {
+                    REST + THOUGHT * self.thought_at(i as f32 / (BARS - 1) as f32)
+                }
             };
-            let constant = if target > *height { ATTACK } else { DECAY };
+            let height = &mut self.heights[i];
+            let constant = match (soft, target > *height) {
+                (false, true) => ATTACK,
+                (false, false) => DECAY,
+                (true, true) => SOFT_ATTACK,
+                (true, false) => SOFT_DECAY,
+            };
             *height += (target - *height) * (1.0 - (-dt / constant).exp());
         }
     }
@@ -170,6 +249,31 @@ fn variation(bar: usize, time: f32) -> f32 {
     let arch = 1.0 - 0.45 * ((i - centre) / centre).powi(2);
     let wobble = (time * (7.0 + (i * 2.4).sin() * 3.0) + i * 1.9).sin();
     arch * (0.7 + 0.3 * wobble)
+}
+
+/// Where a bar is between the middle of the row (0) and its two ends (1).
+fn from_middle(bar: usize) -> f32 {
+    let centre = (BARS - 1) as f32 / 2.0;
+    ((bar as f32 - centre) / centre).abs()
+}
+
+/// How high a bar is while nobody speaks: a slow swell that starts in the
+/// middle and runs to the two ends, highest in the middle.
+fn breath(bar: usize, time: f32) -> f32 {
+    let out = from_middle(bar);
+    let turn = std::f32::consts::TAU * time / BREATH_SECONDS - out * 1.4;
+    REST + BREATH * (1.0 - 0.6 * out * out) * (0.5 - 0.5 * turn.cos())
+}
+
+/// The share of the voice that a bar shows, from 0 to 1: most in the
+/// middle, with ripples that run from the middle to the two ends. A second,
+/// smaller ripple runs across, so that the two halves are not mirrors.
+fn flow(bar: usize, time: f32) -> f32 {
+    let out = from_middle(bar);
+    let arch = 1.0 - 0.6 * out * out;
+    let outward = (time * 6.0 - out * 4.0).sin();
+    let across = (time * 9.4 + bar as f32 * 0.35 + 1.0).sin();
+    arch * (0.74 + 0.26 * (0.65 * outward + 0.35 * across))
 }
 
 #[cfg(test)]
@@ -327,5 +431,154 @@ mod tests {
                 .windows(2)
                 .any(|w| (w[0] - w[1]).abs() > 0.05)
         );
+    }
+
+    /// The heights after each frame of a motion, with the mic at one level.
+    fn frames(bars: &mut Bars, motion: Motion, amplitude: f32, count: usize) -> Vec<[f32; BARS]> {
+        let level = level(amplitude);
+        (0..count)
+            .map(|_| {
+                bars.advance(FRAME, motion, &level);
+                *bars.heights()
+            })
+            .collect()
+    }
+
+    /// The biggest change of any bar from one frame to the next.
+    fn biggest_step(frames: &[[f32; BARS]]) -> f32 {
+        frames
+            .windows(2)
+            .flat_map(|pair| (0..BARS).map(move |bar| (pair[1][bar] - pair[0][bar]).abs()))
+            .fold(0.0, f32::max)
+    }
+
+    #[test]
+    fn in_silence_the_soft_bars_breathe_slowly_and_never_stand_still() {
+        for motion in [Motion::Breath, Motion::SoftVoice] {
+            let mut bars = Bars::default();
+            // Ten seconds of a mic that hears nothing.
+            let frames = frames(&mut bars, motion, 0.0, 300);
+            let middle: Vec<f32> = frames.iter().map(|heights| heights[BARS / 2]).collect();
+            let (low, high) = middle
+                .iter()
+                .fold((1.0f32, 0.0f32), |(low, high), h| (low.min(*h), high.max(*h)));
+            assert!(high - low > 0.07, "{low} to {high}");
+            assert!(high < REST + BREATH + 0.01 && low >= REST - 0.001);
+            // Slowly: no bar moves by more than a small part of its way.
+            assert!(biggest_step(&frames) < 0.012, "{}", biggest_step(&frames));
+            // The breath is highest in the middle and reaches the ends later.
+            let highest = |bar: usize| frames.iter().map(|h| h[bar]).fold(0.0, f32::max);
+            assert!(highest(BARS / 2) > highest(0) + 0.03);
+            assert!(bars.is_calm());
+            // Never frozen: no two frames in a row are the same.
+            assert!(frames.windows(2).all(|pair| pair[0] != pair[1]));
+        }
+    }
+
+    #[test]
+    fn the_soft_voice_rises_fast_falls_slowly_and_is_highest_in_the_middle() {
+        let mut bars = Bars::default();
+        frames(&mut bars, Motion::SoftVoice, 0.002, 30);
+        let before = tallest(&bars);
+        let rise = frames(&mut bars, Motion::SoftVoice, 0.3, 6);
+        let peak = tallest(&bars);
+        assert!(peak > 0.55, "peak {peak}");
+        assert!(!bars.is_calm());
+        // Rounder than the plain bars: the first frame is not the whole way.
+        assert!(rise[0].iter().copied().fold(0.0, f32::max) < before + 0.6 * (peak - before));
+
+        // A long sound: the middle is higher than the ends, on average.
+        let held = frames(&mut bars, Motion::SoftVoice, 0.3, 90);
+        let mean = |bar: usize| held.iter().map(|h| h[bar]).sum::<f32>() / held.len() as f32;
+        let middle = (mean(BARS / 2 - 1) + mean(BARS / 2)) / 2.0;
+        assert!(middle > mean(0) + 0.2 && middle > mean(BARS - 1) + 0.2);
+        assert!(mean(3) > mean(0) && mean(BARS - 4) > mean(BARS - 1));
+        assert!(held.iter().flatten().all(|h| (0.0..=1.0).contains(h)));
+
+        // Silence again: after as many frames as it took to rise, the bars
+        // are still more than half way up.
+        let top = tallest(&bars);
+        frames(&mut bars, Motion::SoftVoice, 0.0, 3);
+        assert!(tallest(&bars) > before + 0.5 * (top - before));
+        frames(&mut bars, Motion::SoftVoice, 0.0, 60);
+        assert!(tallest(&bars) < REST + BREATH + 0.02);
+        assert!(bars.is_calm());
+    }
+
+    #[test]
+    fn the_soft_voice_makes_no_jumps() {
+        let mut bars = Bars::default();
+        let silence = Level::default();
+        let mut last = *bars.heights();
+        let mut biggest: f32 = 0.0;
+        // The made-up voice at the frame rate of the pill.
+        for _ in 0..600 {
+            bars.advance(FRAME, Motion::SoftDemo, &silence);
+            for bar in 0..BARS {
+                biggest = biggest.max((bars.heights()[bar] - last[bar]).abs());
+            }
+            last = *bars.heights();
+            assert!(last.iter().all(|h| (REST - 0.001..=1.0).contains(h)));
+        }
+        assert!(biggest < 0.12, "{biggest}");
+        assert!(tallest(&bars) > 0.0);
+    }
+
+    #[test]
+    fn a_wave_runs_along_the_bars_while_the_text_is_made() {
+        let mut bars = Bars::default();
+        // From loud speech: the wave takes over without a jump.
+        frames(&mut bars, Motion::SoftVoice, 0.002, 30);
+        let spoken = frames(&mut bars, Motion::SoftVoice, 0.3, 30);
+        let thought = frames(&mut bars, Motion::Thought, 0.3, 120);
+        let join = [spoken[29], thought[0]];
+        assert!(biggest_step(&join) < 0.2, "{}", biggest_step(&join));
+        assert!(biggest_step(&thought) < 0.2);
+
+        // Where the tallest bar is, frame by frame, once the voice is gone.
+        let crest = |heights: &[f32; BARS]| {
+            (0..BARS)
+                .max_by(|a, b| heights[*a].total_cmp(&heights[*b]))
+                .unwrap()
+        };
+        let places: Vec<usize> = thought[40..].iter().map(crest).collect();
+        // It visits both ends, and between two visits of the left end it
+        // only goes right.
+        assert!(places.contains(&0) && places.contains(&(BARS - 1)));
+        let moves_right = places.windows(2).filter(|pair| pair[1] > pair[0]).count();
+        let moves_left = places.windows(2).filter(|pair| pair[1] < pair[0]).count();
+        assert!(moves_right > 4 * moves_left, "{places:?}");
+        let highest = thought[40..].iter().flatten().copied().fold(0.0, f32::max);
+        assert!(highest > REST + 0.2 && highest < REST + THOUGHT + 0.01);
+
+        // The brightness is that of the wave: one crest, nothing far from it.
+        let brightest = (0..=20)
+            .map(|step| bars.thought_at(step as f32 / 20.0))
+            .fold(0.0, f32::max);
+        assert!((0.0..=1.0).contains(&brightest));
+        let mut fresh = Bars::default();
+        fresh.advance(FRAME, Motion::Thought, &level(0.0));
+        // At the start the wave is still outside, on the left.
+        assert!(fresh.thought_at(0.0) < 0.05 && fresh.thought_at(1.0) < 0.001);
+    }
+
+    #[test]
+    fn the_plain_motions_are_untouched_by_the_soft_ones() {
+        // A soft motion in between leaves nothing behind in the plain ones.
+        let run = |warm_up: Option<Motion>| {
+            let mut bars = Bars::default();
+            if let Some(motion) = warm_up {
+                frames(&mut bars, motion, 0.3, 40);
+                frames(&mut bars, Motion::Rest, 0.0, 200);
+            }
+            let voice = frames(&mut bars, Motion::Voice, 0.0, 5);
+            (voice, bars.is_calm())
+        };
+        let (plain, calm) = run(None);
+        assert!(calm);
+        assert!(plain.iter().flatten().all(|h| (h - REST).abs() < 0.001));
+        let (after_soft, calm) = run(Some(Motion::Thought));
+        assert!(calm);
+        assert!(after_soft.iter().flatten().all(|h| (h - REST).abs() < 0.001));
     }
 }
