@@ -17,7 +17,7 @@ use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -36,6 +36,25 @@ pub const UNSUPPORTED: i32 = 3;
 pub const QUIT: &str = "quit";
 /// Show the desktop's own window for changing the key.
 pub const CONFIGURE: &str = "configure";
+/// A dictation says this, with the number of its process, when it has
+/// nothing left to do but show how it ended.
+const OVER: &str = "over";
+
+/// Tells the helper, if one runs, that the dictation of this process is
+/// over. Its pill may stay for a moment, and the next press of the key
+/// must not wait for that.
+pub fn tell_over() {
+    instance::tell_helper(&format!("{OVER} {}", std::process::id()));
+}
+
+/// The process whose dictation is over, if that is what the words say.
+fn over(words: &str) -> Option<u32> {
+    words.strip_prefix(OVER)?.strip_prefix(' ')?.parse().ok()
+}
+
+/// The process of the dictation that the helper started last, and the flag
+/// that says that this dictation has ended.
+type Started = Arc<Mutex<Option<(u32, Arc<AtomicBool>)>>>;
 
 /// How long the first wait is before something that failed is tried again.
 /// Each wait after it is twice as long, up to `LONGEST_WAIT`.
@@ -61,8 +80,9 @@ pub fn run() -> Result<i32, String> {
 
     let wake = Arc::new(Wake::new().map_err(|error| error.to_string())?);
     let configure = Arc::new(AtomicBool::new(false));
+    let started = Started::default();
     {
-        let (wake, configure) = (wake.clone(), configure.clone());
+        let (wake, configure, started) = (wake.clone(), configure.clone(), started.clone());
         instance
             .on_launch(move |words| match words.as_str() {
                 QUIT => leave(0),
@@ -70,8 +90,18 @@ pub fn run() -> Result<i32, String> {
                     configure.store(true, Ordering::Relaxed);
                     wake.ring();
                 }
-                // Somebody only wanted to know whether the helper is there.
-                _ => {}
+                // Found out at the next press of the key, like the end of
+                // its process.
+                words => {
+                    if let Some(process) = over(words)
+                        && let Some((ours, ended)) = &*started.lock().unwrap()
+                        && *ours == process
+                    {
+                        ended.store(true, Ordering::Relaxed);
+                    }
+                    // Else somebody only wanted to know whether the helper
+                    // is there.
+                }
             })
             .map_err(|error| format!("could not listen for commands: {error}"))?;
     }
@@ -91,6 +121,7 @@ pub fn run() -> Result<i32, String> {
         program,
         presses: Presses::default(),
         dictation: None,
+        started,
         key: None,
         bind_at: Some(Instant::now()),
         wait: FIRST_WAIT,
@@ -153,6 +184,8 @@ struct Helper {
     presses: Presses,
     /// The last dictation that the helper started.
     dictation: Option<Dictation>,
+    /// The same, for the thread that hears a dictation say that it is over.
+    started: Started,
     /// The key as the desktop writes it. Empty if the shortcut has no key,
     /// and nothing if the user said no when the desktop asked.
     key: Option<String>,
@@ -164,7 +197,7 @@ struct Helper {
 
 /// A dictation that the helper started.
 struct Dictation {
-    /// Set when its process is gone.
+    /// Set when its process is gone, or has said that it is over.
     ended: Arc<AtomicBool>,
 }
 
@@ -263,7 +296,8 @@ impl Helper {
     fn key(&mut self, event: Event) {
         let now = Instant::now();
         // A dictation of ours that is over since the key was last touched:
-        // the user closed the pill, or it failed or grew too long.
+        // it gave its text, the user closed the pill, or it failed or grew
+        // too long.
         if self.dictation.as_ref().is_some_and(Dictation::has_ended) {
             self.dictation = None;
             self.presses.handle(Event::Ended, now);
@@ -281,9 +315,9 @@ impl Helper {
 
     /// Starts a dictation, unless one runs already, however it was started:
     /// then that one is told to finish, as a second launch would, and this
-    /// returns false.
+    /// returns false. One that only shows how it ended makes way.
     fn start(&mut self) -> bool {
-        if instance::finish_dictation() {
+        if instance::launch_meets_dictation() {
             return false;
         }
         let dictation = Command::new(&self.program)
@@ -304,6 +338,7 @@ impl Helper {
         self.dictation = Some(Dictation {
             ended: ended.clone(),
         });
+        *self.started.lock().unwrap() = Some((dictation.id(), ended.clone()));
         // Waiting for it leaves no dead process behind.
         thread::spawn(move || {
             let _ = dictation.wait();
@@ -455,5 +490,20 @@ fn leave_on_signals() {
     for signal in [libc::SIGTERM, libc::SIGINT, libc::SIGHUP] {
         // SAFETY: the handler is a function that lives as long as the program.
         unsafe { libc::signal(signal, handler) };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_dictation_says_which_process_is_over() {
+        assert_eq!(over("over 4711"), Some(4711));
+        assert_eq!(over(&format!("{OVER} {}", std::process::id())), Some(std::process::id()));
+        // The other words of the helper, and words that are not whole.
+        for words in ["", QUIT, CONFIGURE, "over", "over ", "over4711", "over -1", "over 12 34", "overt 5"] {
+            assert_eq!(over(words), None, "{words:?}");
+        }
     }
 }

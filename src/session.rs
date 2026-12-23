@@ -39,6 +39,10 @@ struct Failure {
 
 /// Runs a whole dictation, keeping the pill up to date, and closes the pill at
 /// the end. Returns false after an error, which has then been shown.
+///
+/// `on_over` is called, with whether it worked, as soon as the text is
+/// where it goes or cannot get there. What follows only shows the user how
+/// it ended, and no new dictation has to wait for that.
 pub fn run(
     engine: Engine,
     settings: Settings,
@@ -46,12 +50,14 @@ pub fn run(
     sender: Sender<Event>,
     events: Receiver<Event>,
     pill: UnboundedSender<Update>,
+    on_over: impl FnOnce(bool),
 ) -> bool {
     let show = |update| {
         // Fails only when the pill is already gone.
         let _ = pill.unbounded_send(update);
     };
     let result = dictate(engine, settings, level, sender, events, &show);
+    on_over(result.is_ok());
     match &result {
         // The pill shows that it worked while it closes. One that does not
         // move smoothly has no sign for that, and is gone at once.

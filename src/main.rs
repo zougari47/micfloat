@@ -21,7 +21,7 @@ mod words;
 
 use std::io::Write;
 use std::path::PathBuf;
-use std::sync::{Arc, mpsc};
+use std::sync::{Arc, Mutex, mpsc};
 use std::time::Instant;
 
 use engine::Engine;
@@ -88,11 +88,27 @@ fn dictate() -> Result<i32, String> {
 
     let (events, receiver) = mpsc::channel();
     let finish = events.clone();
-    instance
-        .on_launch(move |_| {
+    let over = Over::default();
+    {
+        let (over, leaving) = (over.clone(), over.clone());
+        // A later launch finishes a dictation that takes in speech. One
+        // that is over only shows how it ended: it makes way for the
+        // launch, which must not wait for a pill that is on its way out.
+        let on_launch = move |words: String| {
+            if over.code().is_some() {
+                return words != instance::FINISH;
+            }
             let _ = finish.send(Event::Finish);
-        })
-        .map_err(|error| format!("could not listen for a second launch: {error}"))?;
+            false
+        };
+        let leave = move || {
+            keyboard::settle();
+            linux::quit(leaving.code().unwrap_or(0));
+        };
+        instance
+            .on_launch_or_leave(on_launch, leave)
+            .map_err(|error| format!("could not listen for a second launch: {error}"))?;
+    }
 
     let level = Arc::new(Level::default());
     let (updates, pill_updates) = iced::futures::channel::mpsc::unbounded();
@@ -101,18 +117,23 @@ fn dictate() -> Result<i32, String> {
     let session = {
         let engine = match engine(&settings)? {
             Ok(engine) => engine,
-            Err(missing) => return ask_for(missing, updates, pill_updates, level, look),
+            Err(missing) => return ask_for(missing, updates, pill_updates, level, look, over),
         };
         let level = level.clone();
         let events = events.clone();
-        std::thread::spawn(move || session::run(engine, settings, level, events, receiver, updates))
+        let over = over.clone();
+        let on_over = move |worked: bool| over.set(i32::from(!worked), look);
+        std::thread::spawn(move || {
+            session::run(engine, settings, level, events, receiver, updates, on_over)
+        })
     };
 
     let finish = events.clone();
     let on_finish = move || {
         let _ = finish.send(Event::Finish);
     };
-    let cancelled = pill::run(pill_updates, level, look, on_finish, || {})
+    let on_cancel = move || over.set(0, look);
+    let cancelled = pill::run(pill_updates, level, look, on_finish, on_cancel)
         .map_err(|error| error.to_string())?;
     if cancelled {
         keyboard::settle();
@@ -124,6 +145,31 @@ fn dictate() -> Result<i32, String> {
     match session.join() {
         Ok(true) => Ok(0),
         _ => Ok(1),
+    }
+}
+
+/// Whether the dictation of this process is over: its text is where it
+/// goes, or it failed, or the user cancelled it, and all that is left is a
+/// pill that shows how it ended. Holds the exit code of the process then.
+#[derive(Clone, Default)]
+struct Over(Arc<Mutex<Option<i32>>>);
+
+impl Over {
+    fn code(&self) -> Option<i32> {
+        *self.0.lock().unwrap()
+    }
+
+    /// From now on a new dictation can start at once. The helper is told,
+    /// because it waits for the end of this process otherwise.
+    ///
+    /// Only with a pill that moves smoothly, which takes a moment to leave.
+    /// The other one is as it always was, also in this: a launch while it
+    /// shows its last words starts nothing.
+    fn set(&self, code: i32, pill: settings::Pill) {
+        if pill.smooth_animations {
+            *self.0.lock().unwrap() = Some(code);
+            helper::tell_over();
+        }
     }
 }
 
@@ -251,10 +297,13 @@ fn ask_for(
     pill_updates: UnboundedReceiver<Update>,
     level: Arc<Level>,
     look: settings::Pill,
+    over: Over,
 ) -> Result<i32, String> {
     if let Err(error) = linux::open_settings(missing.page) {
         eprintln!("micfloat: could not open the Settings: {error}");
     }
+    // There is no dictation that a later launch could finish.
+    over.set(1, look);
     std::thread::spawn(move || session::send_to_settings(updates, missing.notice));
     pill::run(pill_updates, level, look, || {}, || {}).map_err(|error| error.to_string())?;
     Err(missing.error.into())
