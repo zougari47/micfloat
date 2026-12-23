@@ -19,7 +19,8 @@ pub struct Listener {
 }
 
 impl Listener {
-    pub fn new(sample_rate: u32) -> Self {
+    /// No piece that it returns is longer than `longest_piece` seconds.
+    pub fn new(sample_rate: u32, longest_piece: f32) -> Self {
         let detector = Detector::load()
             .inspect_err(|error| eprintln!("micfloat: {error}"))
             .ok();
@@ -33,7 +34,7 @@ impl Listener {
             detector,
             resampler,
             rest: Vec::new(),
-            cutter: Cutter::default(),
+            cutter: Cutter::new(longest_piece),
             speech: false,
         }
     }
@@ -97,7 +98,7 @@ mod tests {
 
     /// Delivers the samples in blocks, like a mic.
     fn listen(rate: u32, samples: &[f32]) -> Vec<Vec<f32>> {
-        let mut listener = Listener::new(rate);
+        let mut listener = Listener::new(rate, crate::pieces::LONGEST);
         assert!(listener.detector.is_some());
         let mut pieces = Vec::new();
         for block in samples.chunks(700) {

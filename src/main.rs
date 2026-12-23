@@ -32,7 +32,7 @@ use linux::key_file::KeyFile;
 use linux::{clipboard, clipboard_server, keyboard, pill};
 use listen::Listener;
 use meter::Level;
-use models::Kind;
+use models::{Installed, Kind};
 use pill_motion::Update;
 use session::Event;
 use settings::{Settings, Transcription};
@@ -191,10 +191,11 @@ fn transcribe_file(file: &str, threads: i32) -> Result<i32, String> {
     let start = Instant::now();
     let settings = Settings::load();
     let engine = engine(&settings)?.map_err(|missing| missing.error)?;
+    let longest_piece = engine.longest_piece();
     type TextOf = Box<dyn Fn(&[Vec<f32>]) -> Result<String, String>>;
     let (text_of, how): (TextOf, String) = match engine {
-        Engine::Local(model_dir, kind) => {
-            let transcriber = Transcriber::load(&model_dir, kind, threads)?;
+        Engine::Local(model) => {
+            let transcriber = Transcriber::load(&model, threads)?;
             let text_of = move |pieces: &[Vec<f32>]| {
                 let texts: Vec<String> = pieces
                     .iter()
@@ -218,7 +219,7 @@ fn transcribe_file(file: &str, threads: i32) -> Result<i32, String> {
         }
     };
     let loaded = start.elapsed();
-    let mut listener = Listener::new(sample_rate);
+    let mut listener = Listener::new(sample_rate, longest_piece);
     let mut pieces = listener.hear(wave.samples());
     pieces.extend(listener.finish(&[]));
     let listened = start.elapsed() - loaded;
@@ -267,9 +268,7 @@ const NO_KEY: Missing = Missing {
 /// missing, that is told: the other one is never used instead.
 fn engine(settings: &Settings) -> Result<Result<Engine, Missing>, String> {
     match settings.transcription {
-        Transcription::Offline => Ok(model(settings)?
-            .map(|(dir, kind)| Engine::Local(dir, kind))
-            .ok_or(NO_MODEL)),
+        Transcription::Offline => Ok(model(settings)?.map(Engine::Local).ok_or(NO_MODEL)),
         Transcription::Online => Ok(KeyFile::of_user()
             .and_then(|file| file.read())
             .map(|key| Engine::Online(online::provider(key)))
@@ -277,20 +276,51 @@ fn engine(settings: &Settings) -> Result<Result<Engine, Missing>, String> {
     }
 }
 
-/// Where the model to use is, and its kind: the one in `MICFLOAT_MODEL_DIR`,
-/// which is for tests, or else the one chosen in the Settings. Nothing if
-/// that one is not installed.
-fn model(settings: &Settings) -> Result<Option<(PathBuf, Kind)>, String> {
+/// The model to use: the one in `MICFLOAT_MODEL_DIR`, which is for tests,
+/// or else the one chosen in the Settings. Nothing if that one is not
+/// installed.
+fn model(settings: &Settings) -> Result<Option<Installed>, String> {
     if let Some(dir) = std::env::var_os("MICFLOAT_MODEL_DIR") {
         let dir = PathBuf::from(dir);
-        let kind = Kind::of(&dir);
-        return Ok(Some((dir, kind)));
+        // A folder with the name of a model of the catalogue is that model.
+        // Any other folder is asked for its files.
+        let name = dir.file_name().and_then(|name| name.to_str());
+        let kind = name
+            .and_then(models::find)
+            .map(|model| model.kind)
+            .or_else(|| transcribe::kind_in(&dir))
+            .ok_or_else(|| format!("{} holds no model that can be loaded", dir.display()))?;
+        let language = language_for(kind, settings);
+        return Ok(Some(Installed {
+            dir,
+            kind,
+            language,
+        }));
     }
     let models = linux::models_dir().ok_or("neither MICFLOAT_MODEL_DIR nor HOME is set")?;
     let installed = models::find(&settings.model)
         .filter(|model| model.is_installed(&models))
-        .map(|model| (model.dir(&models), model.kind));
+        .map(|model| Installed {
+            dir: model.dir(&models),
+            kind: model.kind,
+            language: language_for(model.kind, settings),
+        });
     Ok(installed)
+}
+
+/// The language of the Settings, for a model of this kind: see
+/// `Kind::language`. Says so if the model could be told a language, but
+/// does not know this one.
+fn language_for(kind: Kind, settings: &Settings) -> Option<&'static str> {
+    let wanted = settings.language.as_deref();
+    let language = kind.language(wanted);
+    if let Some(wanted) = wanted
+        && language.is_none()
+        && !kind.languages_to_tell().is_empty()
+    {
+        eprintln!("micfloat: the model does not know the language {wanted:?} and finds it out");
+    }
+    language
 }
 
 /// The first use, or the model or the key was deleted: the pill says so for

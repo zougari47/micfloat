@@ -2,6 +2,18 @@
 //! themselves use, with their names in English.
 
 pub const ENGLISH: &[&str] = &["en"];
+/// The languages of Whisper, as its own list of codes has them.
+pub const WHISPER: &[&str] = &[
+    "af", "am", "ar", "as", "az", "ba", "be", "bg", "bn", "bo", "br", "bs",
+    "ca", "cs", "cy", "da", "de", "el", "en", "es", "et", "eu", "fa", "fi",
+    "fo", "fr", "gl", "gu", "ha", "haw", "he", "hi", "hr", "ht", "hu", "hy",
+    "id", "is", "it", "ja", "jw", "ka", "kk", "km", "kn", "ko", "la", "lb",
+    "ln", "lo", "lt", "lv", "mg", "mi", "mk", "ml", "mn", "mr", "ms", "mt",
+    "my", "ne", "nl", "nn", "no", "oc", "pa", "pl", "ps", "pt", "ro", "ru",
+    "sa", "sd", "si", "sk", "sl", "sn", "so", "sq", "sr", "su", "sv", "sw",
+    "ta", "te", "tg", "th", "tk", "tl", "tr", "tt", "uk", "ur", "uz", "vi",
+    "yi", "yo", "zh",
+];
 
 /// The name of the language with this code.
 pub fn name(code: &str) -> Option<&'static str> {
@@ -50,6 +62,10 @@ mod tests {
         for (code, name) in NAMES {
             assert!(code.bytes().all(|letter| letter.is_ascii_lowercase()), "{code}");
             assert!(name.starts_with(|letter: char| letter.is_ascii_uppercase()), "{name}");
+        }
+        assert_eq!(WHISPER.len(), 99);
+        for code in WHISPER {
+            assert!(name(code).is_some(), "{code}");
         }
         assert_eq!(name("en"), Some("English"));
         assert_eq!(name("ar"), Some("Arabic"));

@@ -97,6 +97,7 @@ fn dictate(
     show: &impl Fn(Update),
 ) -> Result<Option<&'static str>, Failure> {
     let model_sender = sender.clone();
+    let longest_piece = engine.longest_piece();
     let mut work = engine.start(move |error| {
         let _ = model_sender.send(Event::NoModel(error));
     });
@@ -112,7 +113,7 @@ fn dictate(
     timing::mark("mic opened");
     let delivery = Delivery::prepare(settings.paste_automatically);
 
-    let mut listener = Listener::new(recorder.sample_rate());
+    let mut listener = Listener::new(recorder.sample_rate(), longest_piece);
 
     let mut started = false;
     let mut deadline = Instant::now() + MIC_TIMEOUT;

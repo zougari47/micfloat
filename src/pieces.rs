@@ -2,7 +2,8 @@
 //!
 //! The model needs whole phrases for good words and punctuation, so pieces are
 //! long and end at clear pauses. It also starts repeating itself on audio of
-//! about a minute, so no piece is longer than `MAX`.
+//! about a minute, so no piece is longer than `LONGEST` seconds, or than the
+//! model takes at once if that is less.
 
 use std::ops::RangeInclusive;
 
@@ -12,7 +13,11 @@ const fn seconds(seconds: f32) -> usize {
     (seconds * MODEL_RATE as f32) as usize
 }
 
-const MAX: usize = seconds(30.0);
+/// The seconds of the longest piece.
+pub const LONGEST: f32 = 30.0;
+/// No limit is lower than this many seconds: a piece without clear pauses
+/// needs room before its limit, in which the quietest point is searched.
+const SHORTEST_LIMIT: f32 = 15.0;
 /// A piece ends at a pause only once it is this long.
 const ENOUGH: usize = seconds(8.0);
 /// What is kept before speech. The detector notices speech a little late, and
@@ -36,15 +41,31 @@ const SEARCH: usize = seconds(10.0);
 const BLOCK: usize = seconds(0.02);
 const QUIET_BLOCKS: usize = 10;
 
-#[derive(Default)]
 pub struct Cutter {
     /// The next piece so far, up to the last speech.
     piece: Vec<f32>,
     /// Everything since then.
     pause: Vec<f32>,
+    /// The samples of the longest piece.
+    longest: usize,
+}
+
+impl Default for Cutter {
+    fn default() -> Self {
+        Self::new(LONGEST)
+    }
 }
 
 impl Cutter {
+    /// No piece gets longer than `longest` seconds.
+    pub fn new(longest: f32) -> Self {
+        Self {
+            piece: Vec::new(),
+            pause: Vec::new(),
+            longest: seconds(longest.clamp(SHORTEST_LIMIT, LONGEST)),
+        }
+    }
+
     /// Takes the next samples. Returns the pieces that are complete.
     pub fn hear(&mut self, samples: &[f32], speech: bool) -> Vec<Vec<f32>> {
         if speech {
@@ -90,10 +111,10 @@ impl Cutter {
 
     /// Cuts off pieces at quiet points until the rest is short enough.
     fn cut_to_limit(&mut self) -> Vec<Vec<f32>> {
-        const LIMIT: usize = MAX - TAIL;
+        let limit = self.longest - TAIL;
         let mut pieces = Vec::new();
-        while self.piece.len() > LIMIT {
-            let cut = quietest_point(&self.piece, LIMIT - SEARCH..=LIMIT);
+        while self.piece.len() > limit {
+            let cut = quietest_point(&self.piece, limit - SEARCH..=limit);
             let rest = self.piece.split_off(cut);
             pieces.push(std::mem::replace(&mut self.piece, rest));
         }
@@ -147,11 +168,14 @@ mod tests {
     /// Feeds parts of (seconds, amplitude), and speech is what is louder than
     /// `speech`.
     fn cut(speech: f32, parts: &[(f32, f32)]) -> Vec<Vec<f32>> {
+        cut_with(Cutter::default(), speech, parts)
+    }
+
+    fn cut_with(mut cutter: Cutter, speech: f32, parts: &[(f32, f32)]) -> Vec<Vec<f32>> {
         let samples: Vec<f32> = parts
             .iter()
             .flat_map(|(length, amplitude)| vec![*amplitude; seconds(*length)])
             .collect();
-        let mut cutter = Cutter::default();
         let mut pieces: Vec<_> = samples
             .chunks(512)
             .flat_map(|window| cutter.hear(window, window[0] > speech))
@@ -215,9 +239,29 @@ mod tests {
             );
             let first = length(&pieces[0]);
             assert!((24.05..24.55).contains(&first), "cut at {first}");
-            assert!(pieces.iter().all(|piece| piece.len() <= MAX));
+            assert!(pieces.iter().all(|piece| piece.len() <= seconds(LONGEST)));
             let kept: usize = pieces.iter().map(Vec::len).sum();
             assert!((124.0..125.5).contains(&(kept as f32 / MODEL_RATE as f32)));
         }
+    }
+
+    #[test]
+    fn a_model_that_takes_less_at_once_gets_shorter_pieces() {
+        let speech = [(24.0, 0.5), (0.6, 0.2), (99.4, 0.5), (20.0, 0.01)];
+        for longest in [28.0, 20.0] {
+            let pieces = cut_with(Cutter::new(longest), 0.1, &speech);
+            assert!(pieces.iter().all(|piece| length(piece) <= longest));
+            // Nothing is lost: there are more pieces instead.
+            let kept: usize = pieces.iter().map(Vec::len).sum();
+            assert!((124.0..125.5).contains(&(kept as f32 / MODEL_RATE as f32)));
+            assert!(pieces.len() as f32 >= 124.0 / longest);
+        }
+        // The pause at 24 seconds is still where the first piece ends.
+        let first = length(&cut_with(Cutter::new(28.0), 0.1, &speech)[0]);
+        assert!((24.05..24.55).contains(&first), "cut at {first}");
+        // A limit that leaves no room to search for a quiet point is raised.
+        let pieces = cut_with(Cutter::new(1.0), 0.1, &speech);
+        assert!(pieces.iter().all(|piece| length(piece) <= SHORTEST_LIMIT));
+        assert!(length(&pieces[0]) > SHORTEST_LIMIT - 10.5);
     }
 }

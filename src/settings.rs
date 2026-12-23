@@ -21,6 +21,11 @@ pub struct Settings {
     pub paste_automatically: bool,
     /// The id of the speech model to use, from the catalogue in `models`.
     pub model: String,
+    /// The language to expect, by its code in `models::languages`, such as
+    /// "fr". Nothing: the model finds it out by itself. Only a model that
+    /// can be told a language uses this: see `models::Kind::language`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub language: Option<String>,
     pub transcription: Transcription,
     pub shortcut: Shortcut,
     pub pill: Pill,
@@ -263,6 +268,7 @@ impl Default for Settings {
         Self {
             paste_automatically: true,
             model: crate::models::DEFAULT.into(),
+            language: None,
             transcription: Transcription::Offline,
             shortcut: Shortcut::default(),
             pill: Pill::default(),
@@ -328,6 +334,7 @@ impl Settings {
             paste_automatically: key(table, "paste_automatically")
                 .unwrap_or(default.paste_automatically),
             model: key(table, "model").unwrap_or(default.model),
+            language: key(table, "language"),
             transcription: key(table, "transcription").unwrap_or_default(),
             shortcut: Shortcut {
                 enabled: key(&shortcut, "enabled").unwrap_or(default.shortcut.enabled),
@@ -439,6 +446,7 @@ mod tests {
         assert_eq!(settings, Settings::default());
         assert!(settings.paste_automatically);
         assert_eq!(settings.model, "moonshine-base-en");
+        assert_eq!(settings.language, None);
         assert_eq!(settings.transcription, Transcription::Offline);
         assert!(settings.shortcut.enabled);
         assert_eq!(settings.shortcut.mode, ShortcutMode::HoldOrTap);
@@ -815,6 +823,7 @@ mod tests {
         let settings = Settings {
             paste_automatically: false,
             model: "parakeet-tdt-0.6b-v2-en".into(),
+            language: Some("ar".into()),
             transcription: Transcription::Online,
             shortcut: Shortcut {
                 enabled: false,
@@ -869,6 +878,36 @@ mod tests {
         online.save_to(&path).unwrap();
         let text = fs::read_to_string(&path).unwrap();
         assert!(text.contains("transcription = \"online\"") && !text.contains("key"));
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_language_is_written_only_once_one_is_chosen() {
+        let dir = dir("language");
+        let path = dir.join("settings.toml");
+        Settings::default().save_to(&path).unwrap();
+        let text = fs::read_to_string(&path).unwrap();
+        assert!(!text.contains("language"), "{text}");
+
+        let french = Settings {
+            language: Some("fr".into()),
+            ..Settings::default()
+        };
+        french.save_to(&path).unwrap();
+        let text = fs::read_to_string(&path).unwrap();
+        // Before the tables, where a plain key has to be.
+        let lines = "model = \"moonshine-base-en\"\nlanguage = \"fr\"\ntranscription";
+        assert!(text.contains(lines), "{text}");
+        assert_eq!(Settings::load_from(&path), french);
+
+        // What is no text is no language, and costs no other key.
+        for wrong in ["3", "true", "[\"fr\"]"] {
+            fs::write(&path, format!("language = {wrong}\nmodel = \"m\"\n")).unwrap();
+            let settings = Settings::load_from(&path);
+            assert_eq!(settings.language, None, "{wrong}");
+            assert_eq!(settings.model, "m");
+        }
+        assert_eq!(names(&dir), ["settings.toml"]);
         fs::remove_dir_all(&dir).unwrap();
     }
 

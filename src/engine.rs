@@ -1,15 +1,14 @@
 //! What turns the speech into text: the model on this computer, or the
 //! online service if the user chose that. One never stands in for the other.
 
-use std::path::PathBuf;
-
-use crate::models::Kind;
+use crate::models::Installed;
 use crate::online::{self, Provider};
+use crate::pieces;
 use crate::transcribe::Worker;
 
 pub enum Engine {
-    /// The model in this directory. Nothing leaves the computer.
-    Local(PathBuf, Kind),
+    /// This model on the disk. Nothing leaves the computer.
+    Local(Installed),
     /// No model is loaded, which saves its memory.
     Online(Box<dyn Provider>),
 }
@@ -31,11 +30,20 @@ pub enum Work {
 }
 
 impl Engine {
+    /// The seconds of the longest piece of speech that it takes at once.
+    pub fn longest_piece(&self) -> f32 {
+        match self {
+            Self::Local(model) => model.kind.longest_piece(),
+            // The service gets one recording, whatever the pieces were.
+            Self::Online(_) => pieces::LONGEST,
+        }
+    }
+
     /// Gets ready for pieces of speech. `on_failure` is called, from another
     /// thread, if the model cannot be loaded.
     pub fn start(self, on_failure: impl FnOnce(String) + Send + 'static) -> Work {
         match self {
-            Self::Local(model_dir, kind) => Work::Local(Worker::start(model_dir, kind, on_failure)),
+            Self::Local(model) => Work::Local(Worker::start(model, on_failure)),
             Self::Online(provider) => Work::Online {
                 provider,
                 speech: Vec::new(),

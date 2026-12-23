@@ -9,29 +9,67 @@ pub mod languages;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use crate::pieces;
 pub use catalogue::ALL;
 
 /// The model that is chosen until the user chooses another.
 pub const DEFAULT: &str = "moonshine-base-en";
 
-/// How a model is built, which decides how its files are loaded.
+/// How a model is built, which decides how its files are loaded and what
+/// they are called on the disk: see `transcribe`.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Kind {
     Moonshine,
     /// A NeMo transducer: an encoder, a decoder and a joiner.
     Parakeet,
+    /// An encoder and a decoder of Whisper, which knows many languages.
+    Whisper,
 }
 
 impl Kind {
-    /// Tells the kind of the model in a directory from the files in it.
-    /// Moonshine if it is not clear.
-    pub fn of(dir: &Path) -> Self {
-        if dir.join("joiner.int8.onnx").is_file() {
-            Self::Parakeet
-        } else {
-            Self::Moonshine
+    /// Parakeet comes before Whisper: a folder is asked for the files of
+    /// each kind in this order, and a Parakeet has all the files of a
+    /// Whisper, and a joiner.
+    pub const ALL: [Self; 3] = [Self::Moonshine, Self::Parakeet, Self::Whisper];
+
+    /// The seconds of the longest piece of speech that a model of this kind
+    /// takes at once.
+    pub const fn longest_piece(self) -> f32 {
+        match self {
+            Self::Moonshine | Self::Parakeet => pieces::LONGEST,
+            // Whisper hears 30 seconds at a time, and the library drops what
+            // comes after 29.5. A piece also gets a little silence added.
+            Self::Whisper => 28.0,
         }
     }
+
+    /// The languages that a model of this kind can be told to expect. The
+    /// other kinds know one language, or find it out by themselves.
+    pub const fn languages_to_tell(self) -> &'static [&'static str] {
+        match self {
+            Self::Whisper => languages::WHISPER,
+            Self::Moonshine | Self::Parakeet => &[],
+        }
+    }
+
+    /// The language to tell a model of this kind: the wanted one, if such a
+    /// model can be told it. No other code may reach the library, which ends
+    /// the program on a language that the model does not know.
+    pub fn language(self, wanted: Option<&str>) -> Option<&'static str> {
+        let wanted = wanted?;
+        let known = self.languages_to_tell();
+        known.iter().copied().find(|code| *code == wanted)
+    }
+}
+
+/// A model on the disk, with what it takes to load it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Installed {
+    pub dir: PathBuf,
+    pub kind: Kind,
+    /// The language to expect, from `Kind::language`. Nothing: the model
+    /// finds it out by itself, or knows only one.
+    pub language: Option<&'static str>,
 }
 
 pub struct Model {
@@ -53,6 +91,9 @@ pub struct Model {
 /// One file of a model. The address names a fixed revision, so the size and
 /// the SHA-256 stay true.
 pub struct RemoteFile {
+    /// Its name on the disk, by which the loader asks for it. The address
+    /// ends with it, and may have more before it: the Whisper files are
+    /// called after their size there.
     pub name: &'static str,
     pub size: u64,
     /// In lowercase hex.
@@ -237,7 +278,7 @@ mod tests {
                 assert!(file.sha256.chars().all(hex));
                 for url in std::iter::once(file.url).chain(file.backup) {
                     assert!(url.starts_with("https://"), "{url}");
-                    assert!(url.ends_with(&format!("/{}", file.name)), "{url}");
+                    assert!(url.ends_with(file.name), "{url}");
                     assert!(is_pinned(url), "{url}");
                 }
             }
@@ -254,20 +295,37 @@ mod tests {
     }
 
     #[test]
-    fn the_files_tell_the_kind_of_a_model() {
-        let models = dir("kind");
-        assert_eq!(Kind::of(&models), Kind::Moonshine);
+    fn a_model_is_found_by_its_id() {
         for model in ALL {
             assert_eq!(find(model.id).unwrap().name, model.name);
-            let dir = model.dir(&models);
-            fs::create_dir(&dir).unwrap();
-            for file in model.files {
-                fs::write(dir.join(file.name), b"").unwrap();
-            }
-            assert_eq!(Kind::of(&dir), model.kind, "{}", model.id);
         }
         assert!(find("unknown").is_none());
-        fs::remove_dir_all(&models).unwrap();
+    }
+
+    #[test]
+    fn only_a_language_that_the_kind_knows_is_told_to_a_model() {
+        assert_eq!(Kind::Whisper.language(Some("fr")), Some("fr"));
+        assert_eq!(Kind::Whisper.language(Some("ar")), Some("ar"));
+        assert_eq!(Kind::Whisper.language(None), None);
+        for wrong in ["", "auto", "FR", "french", "xx", "fr "] {
+            assert_eq!(Kind::Whisper.language(Some(wrong)), None, "{wrong}");
+        }
+        // These cannot be told a language at all.
+        assert_eq!(Kind::Moonshine.language(Some("en")), None);
+        assert_eq!(Kind::Parakeet.language(Some("fr")), None);
+        for model in ALL {
+            // What a model can be told is what its card says it writes.
+            let told = model.kind.languages_to_tell();
+            assert!(told.is_empty() || told == model.languages, "{}", model.id);
+        }
+    }
+
+    #[test]
+    fn no_kind_takes_longer_pieces_than_the_cutter_makes() {
+        for kind in Kind::ALL {
+            let longest = kind.longest_piece();
+            assert!((20.0..=pieces::LONGEST).contains(&longest), "{kind:?}");
+        }
     }
 
     #[test]
