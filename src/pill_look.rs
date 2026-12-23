@@ -5,9 +5,10 @@
 use std::f32::consts::{PI, TAU};
 
 use iced::widget::canvas::{self, Frame, Path, Stroke, Text};
-use iced::{Color, Pixels, Point, Size, alignment};
+use iced::{Color, Pixels, Point, Size, Vector, alignment};
 
 use crate::meter::{BARS, Bars};
+use crate::pill_motion::{Face, Motion, Pose, Stage};
 use crate::settings::{Pill, PillAnimation, PillColor, PillSize, Rgb};
 
 /// The measures of the medium pill. The other sizes scale all of them.
@@ -41,6 +42,21 @@ const DOT_MAX: f32 = 13.0;
 
 /// The distance to the edge of the screen, the same for all sizes.
 pub const MARGIN: i32 = 24;
+
+/// The room that a pill which moves needs on each of its sides: the spring
+/// carries it a little past its size, and an error shakes it sideways.
+const ROOM: f32 = 8.0;
+/// How solid the bars are away from the wave, while the text is made.
+const FAINT: f32 = 0.35;
+/// The check mark: its three corners, seen from the middle of the pill,
+/// and how thick its line is.
+const MARK: [(f32, f32); 3] = [(-6.5, 0.5), (-2.0, 5.0), (7.0, -4.5)];
+const MARK_WIDTH: f32 = 2.2;
+/// The ring that spreads behind the mark: how wide it is at first and at
+/// the end, and how solid at first.
+const RING_FROM: f32 = 7.0;
+const RING_TO: f32 = 16.0;
+const RING_OPACITY: f32 = 0.22;
 
 /// What the pill shows.
 pub enum Content<'a> {
@@ -104,6 +120,14 @@ pub fn contrast(a: Color, b: Color) -> f32 {
     };
     let (a, b) = (light(a), light(b));
     (a.max(b) + 0.05) / (a.min(b) + 0.05)
+}
+
+/// A colour that lets more through: `by` of how solid it was.
+fn faded(colour: Color, by: f32) -> Color {
+    Color {
+        a: colour.a * by,
+        ..colour
+    }
 }
 
 /// The colour that is `share` of the way from one colour to another.
@@ -283,6 +307,12 @@ impl Look {
         Size::new(WIDTH * self.scale, HEIGHT * self.scale)
     }
 
+    /// How far a pill that moves smoothly paints beyond its size, on every
+    /// side, in whole pixels.
+    pub fn room(&self) -> f32 {
+        (ROOM * self.scale).ceil()
+    }
+
     /// Whether a point this far from the left of the pill is on the part
     /// that cancels.
     pub fn is_on_cancel(&self, x: f32, pill: Size) -> bool {
@@ -329,23 +359,177 @@ impl Look {
                 // The full colour tells the user that the mic is really live.
                 let colour = if live { palette.bars } else { palette.muted };
                 match self.animation {
-                    PillAnimation::Bars => self.draw_bars(frame, size, bars, colour),
-                    PillAnimation::Wave => self.draw_wave(frame, size, bars, colour, live),
-                    PillAnimation::Dots => self.draw_dots(frame, size, bars, colour),
+                    PillAnimation::Bars => self.draw_bars(frame, size, bars, |_| colour),
+                    PillAnimation::Wave => {
+                        let echo = live.then_some(palette.muted);
+                        self.draw_wave(frame, size, bars, colour, echo);
+                    }
+                    PillAnimation::Dots => self.draw_dots(frame, size, bars, |_| colour),
                 }
             }
-            Content::Notice(words) => self.draw_words(frame, size, words, palette.ink),
-            Content::Failed(words) => self.draw_words(frame, size, words, palette.error),
+            Content::Notice(words) => self.draw_words(frame, size, words, palette.ink, 0.0),
+            Content::Failed(words) => self.draw_words(frame, size, words, palette.error, 0.0),
         }
         if pointer != Pointer::Away {
-            self.draw_cancel(frame, size, pointer == Pointer::OnCancel);
+            self.draw_cancel(frame, size, pointer == Pointer::OnCancel, 1.0);
         }
     }
 
-    fn draw_words(&self, frame: &mut Frame, size: Size, words: &str, color: Color) {
+    /// Draws a pill as it is at this moment, with its top left corner at
+    /// the origin of the frame. One that moves smoothly paints up to
+    /// `room()` beyond its size on every side. One that does not is drawn
+    /// by `draw`, exactly as before it could move.
+    pub fn draw_motion(&self, frame: &mut Frame, size: Size, motion: &Motion, pointer: Pointer) {
+        if motion.is_smooth() {
+            self.draw_pose(frame, size, &motion.pose(), motion.bars(), pointer);
+            return;
+        }
+        let bars = motion.bars();
+        let content = match motion.stage() {
+            Stage::Notice(words) => Content::Notice(words),
+            Stage::Failed(words) => Content::Failed(words),
+            Stage::Starting => Content::Bars { bars, live: false },
+            Stage::Listening | Stage::Working | Stage::Done => Content::Bars { bars, live: true },
+        };
+        self.draw(frame, size, content, pointer);
+    }
+
+    /// A pill that is in its place, with one thing in it, comes out as
+    /// `draw` paints it. Everything else is on the way from one such pill
+    /// to another.
+    fn draw_pose(&self, frame: &mut Frame, size: Size, pose: &Pose, bars: &Bars, pointer: Pointer) {
+        let palette = &self.palette;
+        let scale = self.scale;
+
+        // As in `draw`, with the room around the pill: what the pill
+        // leaves behind when it gets smaller has to be painted over.
+        let room = self.room();
+        frame.fill_rectangle(
+            Point::new(-room, -room),
+            Size::new(size.width + 2.0 * room, size.height + 2.0 * room),
+            Color::TRANSPARENT,
+        );
+
+        let shift = pose.shift * scale;
+        let (width, height) = (size.width * pose.width, size.height * pose.height);
+        let left = (size.width - width) / 2.0 + shift;
+        let top = (size.height - height) / 2.0;
+        let outline = OUTLINE * scale;
+        let shape = Path::rounded_rectangle(
+            Point::new(left + outline / 2.0, top + outline / 2.0),
+            Size::new(width - outline, height - outline),
+            ((height - outline) / 2.0).into(),
+        );
+        frame.fill(&shape, faded(palette.background, pose.opacity));
+        let stroke = Stroke::default()
+            .with_width(outline)
+            .with_color(faded(palette.outline, pose.opacity));
+        frame.stroke(&shape, stroke);
+
+        frame.with_save(|frame| {
+            if !pose.is_in_place() {
+                // What is in the pill moves with it, and is as small.
+                frame.translate(Vector::new(size.width / 2.0 + shift, size.height / 2.0));
+                frame.scale(pose.height);
+                frame.translate(Vector::new(-size.width / 2.0, -size.height / 2.0));
+            }
+            if pointer == Pointer::OnBars {
+                let inset = 5.0 * scale;
+                let height = size.height - 2.0 * inset;
+                let area = Path::rounded_rectangle(
+                    Point::new(inset, inset),
+                    Size::new(size.width - 2.0 * inset, height),
+                    (height / 2.0).into(),
+                );
+                frame.fill(&area, faded(palette.hover, pose.opacity));
+            }
+            for shown in pose.faces.iter().flatten() {
+                let solid = shown.opacity * pose.opacity;
+                let drop = shown.drop * scale;
+                match shown.face {
+                    Face::Meter => self.draw_meter(frame, size, bars, pose, solid),
+                    Face::Words { words, failed } => {
+                        let colour = if failed { palette.error } else { palette.ink };
+                        self.draw_words(frame, size, words, faded(colour, solid), drop);
+                    }
+                    Face::Check => self.draw_check(frame, size, pose, solid, drop),
+                }
+            }
+            if pointer != Pointer::Away {
+                self.draw_cancel(frame, size, pointer == Pointer::OnCancel, pose.opacity);
+            }
+        });
+    }
+
+    /// The bars, the wave or the dots of a pill that moves smoothly.
+    fn draw_meter(&self, frame: &mut Frame, size: Size, bars: &Bars, pose: &Pose, solid: f32) {
+        let palette = &self.palette;
+        // From the colour of a closed mic to that of an open one.
+        let colour = mix(palette.muted, palette.bars, pose.live);
+        // While the text is made the bars are faint, and bright where the
+        // wave is.
+        let colour_at = |along: f32| {
+            let lit = FAINT + (1.0 - FAINT) * bars.thought_at(along);
+            faded(colour, solid * (1.0 - pose.thinking * (1.0 - lit)))
+        };
+        match self.animation {
+            PillAnimation::Bars => self.draw_bars(frame, size, bars, colour_at),
+            PillAnimation::Wave => {
+                // A line has one colour. It stays bright while the text
+                // is made, and the line behind it goes.
+                let echo = faded(palette.muted, solid * pose.live * (1.0 - pose.thinking));
+                let echo = (echo.a > 0.0).then_some(echo);
+                self.draw_wave(frame, size, bars, faded(colour, solid), echo);
+            }
+            PillAnimation::Dots => self.draw_dots(frame, size, bars, colour_at),
+        }
+    }
+
+    /// The sign that it worked: a check mark, drawn from its short arm on,
+    /// over a ring that spreads and fades.
+    fn draw_check(&self, frame: &mut Frame, size: Size, pose: &Pose, solid: f32, drop: f32) {
+        let scale = self.scale;
+        let centre = Point::new(size.width / 2.0, size.height / 2.0 + drop);
+        if pose.ring < 1.0 {
+            let radius = (RING_FROM + (RING_TO - RING_FROM) * pose.ring) * scale;
+            let colour = faded(self.palette.bars, solid * RING_OPACITY * (1.0 - pose.ring));
+            frame.fill(&Path::circle(centre, radius), colour);
+        }
+        if pose.mark <= 0.0 {
+            return;
+        }
+        let corner = |(x, y): (f32, f32)| Point::new(centre.x + x * scale, centre.y + y * scale);
+        let [start, knee, end] = MARK.map(corner);
+        let (short, long) = (start.distance(knee), knee.distance(end));
+        let drawn = pose.mark * (short + long);
+        let part = |from: Point, to: Point, share: f32| {
+            Point::new(
+                from.x + (to.x - from.x) * share,
+                from.y + (to.y - from.y) * share,
+            )
+        };
+        let mark = Path::new(|path| {
+            path.move_to(start);
+            if drawn <= short {
+                path.line_to(part(start, knee, drawn / short));
+            } else {
+                path.line_to(knee);
+                path.line_to(part(knee, end, (drawn - short) / long));
+            }
+        });
+        let stroke = Stroke::default()
+            .with_width(MARK_WIDTH * scale)
+            .with_color(faded(self.palette.ink, solid))
+            .with_line_cap(canvas::LineCap::Round)
+            .with_line_join(canvas::LineJoin::Round);
+        frame.stroke(&mark, stroke);
+    }
+
+    /// `drop` is how far below the middle of the pill the words are.
+    fn draw_words(&self, frame: &mut Frame, size: Size, words: &str, color: Color, drop: f32) {
         frame.fill_text(Text {
             content: words.into(),
-            position: Point::new(size.width / 2.0, size.height / 2.0),
+            position: Point::new(size.width / 2.0, size.height / 2.0 + drop),
             color,
             size: Pixels(TEXT * self.scale),
             align_x: alignment::Horizontal::Center.into(),
@@ -354,7 +538,15 @@ impl Look {
         });
     }
 
-    fn draw_bars(&self, frame: &mut Frame, size: Size, bars: &Bars, colour: Color) {
+    /// `colour` gives the colour of a bar from its place between the first
+    /// bar (0) and the last (1).
+    fn draw_bars(
+        &self,
+        frame: &mut Frame,
+        size: Size,
+        bars: &Bars,
+        colour: impl Fn(f32) -> Color,
+    ) {
         let (bar_width, step) = (BAR_WIDTH * self.scale, BAR_STEP * self.scale);
         let middle = size.height / 2.0;
         let width = (BARS - 1) as f32 * step + bar_width;
@@ -366,13 +558,21 @@ impl Look {
                 Size::new(bar_width, height),
                 (bar_width / 2.0).into(),
             );
-            frame.fill(&bar, colour);
+            frame.fill(&bar, colour(i as f32 / (BARS - 1) as f32));
         }
     }
 
     /// A line as wide as the bars, flat in silence. The voice makes waves
-    /// run along it, as high as the bars would be at each place.
-    fn draw_wave(&self, frame: &mut Frame, size: Size, bars: &Bars, colour: Color, live: bool) {
+    /// run along it, as high as the bars would be at each place. `echo` is
+    /// the colour of the second line, if there is one.
+    fn draw_wave(
+        &self,
+        frame: &mut Frame,
+        size: Size,
+        bars: &Bars,
+        colour: Color,
+        echo: Option<Color>,
+    ) {
         let scale = self.scale;
         let width = ((BARS - 1) as f32 * BAR_STEP + BAR_WIDTH) * scale;
         let left = (size.width - width) / 2.0;
@@ -405,15 +605,22 @@ impl Look {
                 .with_line_cap(canvas::LineCap::Round)
                 .with_line_join(canvas::LineJoin::Round)
         };
-        if live {
+        if let Some(colour) = echo {
             let echo = line(ECHO_REACH, ECHO_LATE);
-            frame.stroke(&echo, stroke(ECHO_WIDTH, self.palette.muted));
+            frame.stroke(&echo, stroke(ECHO_WIDTH, colour));
         }
         frame.stroke(&line(1.0, 0.0), stroke(WAVE_WIDTH, colour));
     }
 
-    /// A row of dots that grow with the voice.
-    fn draw_dots(&self, frame: &mut Frame, size: Size, bars: &Bars, colour: Color) {
+    /// A row of dots that grow with the voice. `colour` gives the colour of
+    /// a dot from its place, as for the bars.
+    fn draw_dots(
+        &self,
+        frame: &mut Frame,
+        size: Size,
+        bars: &Bars,
+        colour: impl Fn(f32) -> Color,
+    ) {
         let scale = self.scale;
         let step = 2.0 * BAR_STEP * scale;
         let left = (size.width - (DOTS - 1) as f32 * step) / 2.0;
@@ -423,20 +630,25 @@ impl Look {
             let height = pair.iter().copied().fold(0.0, f32::max);
             let width = (DOT_MIN + (DOT_MAX - DOT_MIN) * height) * scale;
             let centre = Point::new(left + index as f32 * step, middle);
+            // In the middle of the two bars that it stands for.
+            let along = (2 * index) as f32 + 0.5;
+            let colour = colour(along / (BARS - 1) as f32);
             frame.fill(&Path::circle(centre, width / 2.0), colour);
         }
     }
 
-    fn draw_cancel(&self, frame: &mut Frame, size: Size, hovered: bool) {
+    /// `solid` is 1 for a cross that lets nothing through.
+    fn draw_cancel(&self, frame: &mut Frame, size: Size, hovered: bool, solid: f32) {
         let scale = self.scale;
         let centre = Point::new(
             size.width - (CANCEL_WIDTH / 2.0 + 4.0) * scale,
             size.height / 2.0,
         );
-        let mut colour = self.palette.muted;
+        let mut colour = faded(self.palette.muted, solid);
         if hovered {
-            frame.fill(&Path::circle(centre, 9.0 * scale), self.palette.hover);
-            colour = self.palette.error;
+            let hover = faded(self.palette.hover, solid);
+            frame.fill(&Path::circle(centre, 9.0 * scale), hover);
+            colour = faded(self.palette.error, solid);
         }
         let arm = 3.5 * scale;
         let cross = Path::new(|path| {
@@ -607,6 +819,46 @@ mod tests {
         assert_eq!(size(PillSize::Small), Size::new(120.0, 33.0));
         assert_eq!(size(PillSize::Medium), Size::new(160.0, 44.0));
         assert_eq!(size(PillSize::Large), Size::new(200.0, 55.0));
+    }
+
+    #[test]
+    fn a_pill_that_moves_has_room_for_its_spring_and_its_shake() {
+        use crate::pill_motion::{SHAKE_REACH, Update, Voice};
+        use std::time::Duration;
+
+        // As wide as a pill ever gets: one that grows in.
+        let mut motion = Motion::new(true);
+        let mut widest: f32 = 0.0;
+        let mut highest: f32 = 0.0;
+        for _ in 0..60 {
+            motion.advance(Duration::from_millis(8), Voice::MadeUp);
+            widest = widest.max(motion.pose().width);
+            highest = highest.max(motion.pose().height);
+        }
+        assert!(widest > 1.0 && highest > 1.0);
+        motion.update(Update::Failed("No microphone"));
+        let mut furthest: f32 = 0.0;
+        for _ in 0..60 {
+            motion.advance(Duration::from_millis(8), Voice::MadeUp);
+            furthest = furthest.max(motion.pose().shift.abs());
+        }
+        assert!(furthest > 2.0 && furthest <= SHAKE_REACH);
+
+        for (size, room) in [
+            (PillSize::Small, 6.0),
+            (PillSize::Medium, 8.0),
+            (PillSize::Large, 10.0),
+        ] {
+            let look = Look::new(pill(PillColor::Auto, size), false);
+            assert_eq!(look.room(), room);
+            let pill = look.size();
+            // A pixel is left on each side, for the soft edge.
+            assert!((widest - 1.0) * pill.width / 2.0 <= room - 1.0, "{size:?}");
+            assert!((highest - 1.0) * pill.height / 2.0 <= room - 1.0, "{size:?}");
+            assert!(furthest * look.scale <= room - 1.0, "{size:?}");
+            // And the room is taken from the gap to the edge of the screen.
+            assert!(room < MARGIN as f32);
+        }
     }
 
     #[test]
