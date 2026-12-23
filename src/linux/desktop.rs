@@ -18,12 +18,6 @@ const OVERRIDE: &str = "MICFLOAT_DESKTOP";
 /// screen, above the windows, without taking the keyboard.
 const LAYER_SHELL: &str = "zwlr_layer_shell_v1";
 
-/// Whether this program is built with windows for an X11 session. Its
-/// normal windows come from iced, and iced's part for X11 is not built in
-/// yet: it needs three small crates. Set this to true together with the
-/// feature `x11` of iced in `Cargo.toml`.
-const WINDOWS_ON_X11: bool = false;
-
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Desktop {
     /// Wayland with layer-shell: KDE Plasma, Hyprland, Sway and the like.
@@ -80,19 +74,6 @@ pub fn current() -> Result<Desktop, String> {
         Err(error) => timing::mark(&format!("no desktop: {error}")),
     }
     chosen
-}
-
-/// Whether the Settings and other normal windows can open here. The error
-/// says why not.
-pub fn can_open_windows() -> Result<(), String> {
-    if !WINDOWS_ON_X11 && current() == Ok(Desktop::X11) {
-        return Err(
-            "this build of MicFloat cannot open its windows in an X11 session yet. \
-             Dictating works; the settings are in ~/.config/micfloat/settings.toml"
-                .into(),
-        );
-    }
-    Ok(())
 }
 
 /// What a process sees of the session without asking anybody.

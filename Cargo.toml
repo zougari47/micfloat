@@ -8,7 +8,7 @@ publish = false
 [dependencies]
 cpal = "0.18"
 sherpa-onnx = "2.0.4"
-iced = { version = "0.14", default-features = false, features = ["tiny-skia", "canvas", "thread-pool", "wayland"] }
+iced = { version = "0.14", default-features = false, features = ["tiny-skia", "canvas", "thread-pool", "wayland", "x11"] }
 # For downloading speech models. The speech library already builds ureq 2,
 # rustls and ring for its own build script, and sha2 is in the tree as well.
 ureq = { version = "2.12", default-features = false, features = ["tls", "proxy-from-env"] }
