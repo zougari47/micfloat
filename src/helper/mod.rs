@@ -21,7 +21,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use crate::linux::instance::{self, Claim};
-use crate::linux::shortcuts::{Closed, News, Problem, Shortcuts};
+use crate::linux::key::{self, Closed, Key, News, Problem};
 use crate::linux::{self, Wake, wait_for};
 use crate::settings::Settings;
 use crate::timing;
@@ -151,11 +151,11 @@ pub fn stop() -> i32 {
 }
 
 /// The bus may not be there yet when the computer has just started.
-fn connect() -> Result<Shortcuts, Problem> {
+fn connect() -> Result<Key, Problem> {
     let mut wait = FIRST_WAIT;
     let mut tries = 1;
     loop {
-        match Shortcuts::connect() {
+        match Key::connect() {
             Err(Problem::Failed(reason)) if tries < BUS_TRIES => {
                 eprintln!("micfloat: the desktop is not ready ({reason}), trying again");
                 thread::sleep(wait);
@@ -177,7 +177,7 @@ fn unsupported(reason: &str) -> i32 {
 }
 
 struct Helper {
-    shortcuts: Shortcuts,
+    shortcuts: Key,
     /// This program, which is also the one that dictates.
     program: PathBuf,
     presses: Presses,
@@ -243,7 +243,8 @@ impl Helper {
     /// Asks the desktop for the key. An error is the exit code.
     fn bind(&mut self) -> Result<(), i32> {
         self.bind_at = None;
-        match self.shortcuts.bind(|| Status::Asking.write()) {
+        let wish = Settings::load().shortcut.key;
+        match self.shortcuts.bind(wish.as_deref(), || Status::Asking.write()) {
             Ok(key) => {
                 self.wait = FIRST_WAIT;
                 match key.as_deref() {
@@ -364,6 +365,11 @@ impl Helper {
     /// Shows the desktop's window for changing the key. An error is the
     /// exit code.
     fn configure(&mut self) -> Result<(), i32> {
+        if !key::desktop_keeps_it() {
+            // The key is the one in the settings, which may name another
+            // one by now.
+            return self.bind();
+        }
         if self.key.is_none() {
             // The user said no before, and the desktop may ask again now.
             // KDE does not: it keeps the shortcut without a key, to be given

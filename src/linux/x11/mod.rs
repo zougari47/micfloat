@@ -3,6 +3,7 @@
 //! the protocol itself, so it needs no X11 library on the computer.
 
 pub mod clipboard_server;
+pub mod grab;
 pub mod keys;
 pub mod pill;
 

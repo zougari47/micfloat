@@ -10,6 +10,7 @@ pub mod delivery;
 pub mod desktop;
 pub mod fonts;
 pub mod instance;
+pub mod key;
 pub mod key_file;
 pub mod keyboard;
 pub mod pill;

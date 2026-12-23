@@ -43,11 +43,16 @@ pub enum Transcription {
 
 /// The key that starts a dictation from anywhere. The helper that waits for
 /// it reads the mode at every press, so a change needs no restart.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Shortcut {
     /// Whether the helper runs, and starts with the computer.
     pub enabled: bool,
     pub mode: ShortcutMode,
+    /// The key, such as "Ctrl+Alt+D", where the program takes the key
+    /// itself: in an X11 session. Nothing means Super+M. A Wayland desktop
+    /// keeps the key for the user, and this is not used there.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub key: Option<String>,
 }
 
 /// What pressing and releasing the key do.
@@ -68,6 +73,7 @@ impl Default for Shortcut {
         Self {
             enabled: true,
             mode: ShortcutMode::default(),
+            key: None,
         }
     }
 }
@@ -318,6 +324,7 @@ impl Settings {
             shortcut: Shortcut {
                 enabled: key(&shortcut, "enabled").unwrap_or(default.shortcut.enabled),
                 mode: key(&shortcut, "mode").unwrap_or_default(),
+                key: key(&shortcut, "key"),
             },
             pill: Pill {
                 color: key(&pill, "color").unwrap_or_default(),
@@ -427,6 +434,7 @@ mod tests {
         assert_eq!(settings.transcription, Transcription::Offline);
         assert!(settings.shortcut.enabled);
         assert_eq!(settings.shortcut.mode, ShortcutMode::HoldOrTap);
+        assert_eq!(settings.shortcut.key, None);
         assert_eq!(settings.pill, Pill::default());
         assert!(settings.words.is_empty());
         assert!(names(&dir).is_empty());
@@ -803,6 +811,7 @@ mod tests {
             shortcut: Shortcut {
                 enabled: false,
                 mode: ShortcutMode::Tap,
+                key: Some("Ctrl+Alt+D".into()),
             },
             pill: Pill {
                 color: PillColor::Lavender,
@@ -886,6 +895,24 @@ mod tests {
             assert!(settings.shortcut.enabled, "{text}");
             assert_eq!(settings.model, "m");
         }
+        // A key is only written once the user has named one.
+        assert!(!text.contains("key ="), "{text}");
+        let keys = [("\"F9\"", Some("F9")), ("\"Ctrl+Alt+D\"", Some("Ctrl+Alt+D")), ("9", None)];
+        for (value, key) in keys {
+            fs::write(&path, format!("[shortcut]\nkey = {value}\n")).unwrap();
+            let settings = Settings::load_from(&path);
+            assert_eq!(settings.shortcut.key.as_deref(), key, "{value}");
+            assert!(settings.shortcut.enabled);
+        }
+        let named = Settings::load_from(&path);
+        fs::write(&path, "[shortcut]\nkey = \"F9\"\n").unwrap();
+        let named = Settings {
+            shortcut: Settings::load_from(&path).shortcut,
+            ..named
+        };
+        named.save_to(&path).unwrap();
+        let text = fs::read_to_string(&path).unwrap();
+        assert!(text.contains("mode = \"hold_or_tap\"\nkey = \"F9\"\n"), "{text}");
         assert_eq!(names(&dir), ["settings.toml"]);
         fs::remove_dir_all(&dir).unwrap();
     }
