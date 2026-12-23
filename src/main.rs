@@ -132,7 +132,11 @@ fn dictate() -> Result<i32, String> {
     let on_finish = move || {
         let _ = finish.send(Event::Finish);
     };
-    let on_cancel = move || over.set(0, look);
+    let cancel = events.clone();
+    let on_cancel = move || {
+        let _ = cancel.send(Event::Cancel);
+        over.set(0, look);
+    };
     let cancelled = pill::run(pill_updates, level, look, on_finish, on_cancel)
         .map_err(|error| error.to_string())?;
     if cancelled {

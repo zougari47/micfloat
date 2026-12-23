@@ -27,6 +27,8 @@ const SENT_TO_SETTINGS_SHOWN: Duration = Duration::from_millis(2500);
 pub enum Event {
     /// The user is done talking.
     Finish,
+    /// The user clicked the cross: nothing of what was said is wanted.
+    Cancel,
     Mic(MicEvent),
     NoModel(String),
 }
@@ -84,7 +86,8 @@ pub fn send_to_settings(pill: UnboundedSender<Update>, notice: &'static str) {
     let _ = pill.unbounded_send(Update::Close);
 }
 
-/// Returns what the user should be told at the end, if anything.
+/// Returns what the user should be told at the end, if anything. That is
+/// nothing after a cancel too: the pill is on its way out by then.
 fn dictate(
     engine: Engine,
     settings: Settings,
@@ -117,6 +120,7 @@ fn dictate(
         let left = deadline.saturating_duration_since(Instant::now());
         match events.recv_timeout(left.min(LISTEN_INTERVAL)) {
             Ok(Event::Finish) => break,
+            Ok(Event::Cancel) => return Ok(None),
             Ok(Event::Mic(MicEvent::Started)) => {
                 started = true;
                 deadline = Instant::now() + MAX_LENGTH;
@@ -160,6 +164,11 @@ fn dictate(
     // The user's words can take out all that was said.
     if text.trim().is_empty() {
         return Ok(Some("Didn't hear you"));
+    }
+    // A pill that shrinks away is there a moment longer than the click on
+    // its cross. A text that gets ready in that moment stays where it is.
+    if events.try_iter().any(|event| matches!(event, Event::Cancel)) {
+        return Ok(None);
     }
 
     match delivery.deliver(&text, || show(Update::Notice("Allow pasting?"))) {
