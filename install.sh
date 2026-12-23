@@ -16,7 +16,8 @@ set -eu
 REPO="zougari47/micfloat"
 PROGRAM="micfloat"
 APP_ID="com.alpha.micfloat"
-# A release holds micfloat-<version>-x86_64-linux.tar.gz and SHA256SUMS.
+# A release holds micfloat-<version>-x86_64-linux.tar.gz and SHA256SUMS. It
+# also holds a .deb and a .rpm, which this script does not use.
 TARGET="x86_64-linux"
 CHECKSUMS="SHA256SUMS"
 # The oldest C library that a released program runs on. The release is built
@@ -305,7 +306,8 @@ download_release() {
     say "Looking for $wanted ..."
     fetch "$from/$CHECKSUMS" "$WORK/$CHECKSUMS" ||
         die "Could not download $from/$CHECKSUMS. Check your internet connection, and that this release exists."
-    # The checksum file names the archive, and so tells the version.
+    # The checksum file names the archive, and so tells the version. It has
+    # a line for each of the two packages as well.
     archive=$(sed -n 's/^[0-9a-fA-F]\{64\}[[:space:]]\{1,\}\*\{0,1\}\('"$PROGRAM"'-[0-9A-Za-z.+_-]*-'"$TARGET"'\.tar\.gz\)$/\1/p' "$WORK/$CHECKSUMS" | head -n 1)
     [ -n "$archive" ] || die "This release has no download for this kind of PC ($TARGET)."
     expected=$(awk -v name="$archive" '{ file = $2; sub(/^\*/, "", file); if (file == name) { print $1; exit } }' "$WORK/$CHECKSUMS" | tr 'A-F' 'a-f')
@@ -487,6 +489,19 @@ check_path() {
     esac
 }
 
+# A .deb or .rpm package puts MicFloat into /usr/bin, with an entry of its
+# own in the app menu. The entry in the home folder wins over that one, so
+# the user would go on with this copy while the package gets its updates.
+tell_about_package() {
+    packaged="/usr/bin/$PROGRAM"
+    if [ "$BIN" != "$packaged" ] && [ -x "$packaged" ]; then
+        say ""
+        warn "MicFloat is on this PC twice now: $packaged is there too, most likely from a package (.deb or .rpm)."
+        say "The app menu starts the one that was installed just now. Keep only one of the two:" >&2
+        say "remove the package with your package manager, or remove this one with uninstall.sh." >&2
+    fi
+}
+
 main() {
     VERSION=${MICFLOAT_VERSION:-}
     PREFIX=${MICFLOAT_PREFIX:-}
@@ -527,6 +542,7 @@ main() {
     install_desktop_file
     refresh_menu
     check_path
+    tell_about_package
 
     say ""
     say "MicFloat${VERSION:+ $VERSION} is installed."

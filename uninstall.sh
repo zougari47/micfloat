@@ -1,5 +1,7 @@
 #!/bin/sh
 # Removes MicFloat from the current user's home folder. It needs no sudo.
+# A MicFloat from a .deb or .rpm package is left to the package manager;
+# what such a one left in the home folder is removed here as well.
 #
 #   sh uninstall.sh            keeps your settings and speech models
 #   sh uninstall.sh --purge    removes them too
@@ -132,6 +134,16 @@ main() {
     else
         say "MicFloat is not installed here: there is no $BIN."
     fi
+    # The copy of a .deb or .rpm package is not in the home folder.
+    packaged="/usr/bin/$PROGRAM"
+    PACKAGE_STAYS=0
+    if [ "$BIN" != "$packaged" ] && [ -x "$packaged" ]; then
+        PACKAGE_STAYS=1
+        say "Kept: $packaged  (from a package: your package manager removes it)"
+        if [ "$REMOVED" = 1 ]; then
+            say "Open MicFloat once, so that its shortcut helper starts again."
+        fi
+    fi
 
     KEPT=0
     if [ "$PURGE" = 1 ]; then
@@ -148,7 +160,9 @@ main() {
     fi
 
     say ""
-    if [ "$REMOVED" = 1 ]; then
+    if [ "$REMOVED" = 1 ] && [ "$PACKAGE_STAYS" = 1 ]; then
+        say "MicFloat is removed from your home folder. The package stays."
+    elif [ "$REMOVED" = 1 ]; then
         say "MicFloat is removed."
     else
         say "Nothing to remove."
