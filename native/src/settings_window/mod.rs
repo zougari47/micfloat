@@ -33,7 +33,8 @@ use pages::{Context, Page};
 use pill_form::PillForm;
 use word_list::WordList;
 
-const SIZE: Size = Size::new(760.0, 560.0);
+/// High enough for the Pill page, the longest one, on a small laptop screen.
+const SIZE: Size = Size::new(760.0, 640.0);
 const MIN_SIZE: Size = Size::new(560.0, 380.0);
 const SIDEBAR_WIDTH: f32 = 196.0;
 /// No text field has this id, so focusing it takes the keyboard from all.
