@@ -1,6 +1,6 @@
 # MicFloat
 
-Dictation app for Linux: the user holds a key and speaks, and the text is pasted into the focused app. One Rust program: iced for the windows, sherpa-onnx for speech recognition on the computer, D-Bus portals for the key and for pasting. It needs Wayland with layer-shell for now; GNOME and X11 come next, Windows and Mac later.
+Dictation app for Linux: the user holds a key and speaks, and the text is pasted into the focused app. One Rust program: iced for the windows, sherpa-onnx for speech recognition on the computer, D-Bus portals or X11 for the key and for pasting. It runs on three kinds of Linux desktop (see Desktops); Windows and Mac come later.
 
 ## Commands
 
@@ -29,14 +29,32 @@ A helper that outlives an update starts the new program for each dictation, but 
 
 Every file starts with a `//!` comment that says what it is for.
 
-- `src/linux/` holds all platform code: the pill (layer-shell), the portals, the clipboard, autostart, the single-instance files, and the places of the user's files. The rest of `src/` stays free of platform code, so that another platform is a sibling of this folder.
-- The pill is three files without platform code and one with. `src/pill_motion.rs` works out how the pill looks at every moment: it is told what happened and how much time has passed, asks no clock and knows no window, and its tests run it frame by frame. `src/meter.rs` moves the bars and `src/pill_look.rs` draws. `src/linux/pill.rs` only makes the surface, tells the time and takes the clicks; a pill for another desktop does the same and reuses the rest. With `smooth_animations = false` under `[pill]` the pill is what it was before it could move, pixel for pixel: keep that when the motion changes.
+- `src/linux/` holds all platform code: the pill, the portals, the clipboard, autostart, the single-instance files, and the places of the user's files. `src/linux/x11/` is the X11 way of doing what the files next to it do the Wayland way. The rest of `src/` stays free of platform code, so that another platform is a sibling of this folder.
+- The pill is three files without platform code and one with. `src/pill_motion.rs` works out how the pill looks at every moment: it is told what happened and how much time has passed, asks no clock and knows no window, and its tests run it frame by frame. `src/meter.rs` moves the bars and `src/pill_look.rs` draws. `src/linux/pill.rs` only makes the surface, tells the time and takes the clicks; `src/linux/x11/pill.rs` does the same with an X11 window, and a pill for another platform reuses the rest as well. With `smooth_animations = false` under `[pill]` the pill is what it was before it could move, pixel for pixel: keep that when the motion changes.
 - `src/settings_window/`: one file per page in `pages/`. What a page knows and does lives next to it (`library.rs`, `key_form.rs`, `pill_form.rs`, `word_list.rs`) and is tested without a window.
 - `src/helper/`: the helper. `presses.rs` decides what a press means, with no clock and no process in it.
 - `src/online/`: Speechmatics. It runs only when the settings say online; the model on the computer and the online service never stand in for each other.
 - `vendor/softbuffer/` and `vendor/fontdb/`: patched copies of two crates, wired in by `[patch.crates-io]`. The `MICFLOAT.md` in each says why and when to delete it. The pill loads one font through `src/linux/fonts.rs`, not every font of the computer; the Settings window loads them all.
 - `assets/silero-vad/`: the voice detector, compiled into the program.
 - `packaging/linux/`: the desktop file. `install.sh` writes the full path of the program into its `Exec` lines.
+
+## Desktops
+
+`src/linux/desktop.rs` looks at the session once and picks one of three kinds. Every other file asks it, and none looks at the session itself.
+
+| | Wayland with layer-shell (KDE, Hyprland, Sway) | Wayland without it (GNOME) | X11 session |
+|---|---|---|---|
+| Pill | layer-shell surface | X11 window through XWayland | X11 window |
+| Clipboard | data-control | X11 selections, which the desktop passes on | X11 selections |
+| Paste keys | RemoteDesktop portal | RemoteDesktop portal | XTEST |
+| Key of the helper | GlobalShortcuts portal | GlobalShortcuts portal (GNOME 48), else none | key grab; `key` under `[shortcut]` in the settings |
+| Normal windows | iced on Wayland | iced on Wayland | none yet |
+
+- Only KDE Plasma 6 on Wayland is tested on a real desktop. The X11 column ran in a nested X server only, and GNOME was never run: treat a report from either as news.
+- `MICFLOAT_DESKTOP=layer-shell|xwayland|x11` takes the place of looking, for tests.
+- The X11 code speaks the protocol with `x11rb` and needs no X11 library. Its decisions are in types without a display (`Board` in `x11/clipboard_server.rs`, `next_news` and `Chord` in `x11/grab.rs`, the place maths in `x11/pill.rs`), which is where the tests are.
+- The display also tells of a changed keyboard (MappingNotify) after every paste and when a second keyboard is typed on. `x11/grab.rs` keeps the key through that; keep it so.
+- Windows in an X11 session need iced's `x11` feature, which needs three crates that were not on the build computer: `as-raw-xcb-connection` 1.0, `tiny-xlib` 0.2 and `ctor-lite`. Once they can be downloaded: add `"x11"` to the features of `iced` in `Cargo.toml`, set `WINDOWS_ON_X11` in `src/linux/desktop.rs` to true, take the warning out of `tell_about_desktop` in `install.sh` and the "Not yet" out of the README, and try the Settings window in an X11 session, which nobody has.
 
 ## The app id
 
@@ -58,6 +76,8 @@ The XDG variables move these. `MICFLOAT_MODEL_DIR` names a model folder for test
 ## Trying it on screen
 
 Run the program for a test inside a nested compositor (`kwin_wayland --virtual`) on a private D-Bus session, with a throwaway `HOME`, XDG directories and `XDG_RUNTIME_DIR`. Then nothing appears on the user's desktop, and their settings, models and running helper stay as they are.
+
+For an X11 session, start `Xwayland :77 -fullscreen` inside that compositor and run the program with `DISPLAY=:77` and without `WAYLAND_DISPLAY`: it is an X server with no window manager and no compositor. `kwin_wayland --xwayland` with `MICFLOAT_DESKTOP=xwayland` gives the GNOME way. Xwayland does not count Shift or Control that XTEST presses (`xdotool key ctrl+v` arrives as `v`), so a paste does not land there: check the keys that reach the window and read the clipboard instead, and take a key without modifiers, such as `key = "F9"`, for the helper.
 
 Run `install.sh` and `uninstall.sh` for a test under `env -i` with a throwaway `HOME`. `MICFLOAT_BASE_URL` (a `file://` folder or `http://127.0.0.1`) stands in for the release page; it expects `latest/download/` and `download/v<version>/` below it.
 

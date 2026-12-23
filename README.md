@@ -38,25 +38,62 @@ them too, put `-s -- --purge` after `sh`.
 |---|---|
 | KDE Plasma 6 on Wayland | Tested |
 | Hyprland and other wlroots desktops (Sway, ...) | Should work, not tested. Hold-to-speak needs the GlobalShortcuts portal |
-| GNOME | Not yet |
-| X11, with any desktop | Not yet |
+| GNOME on Wayland | Should work, not tested. See [GNOME](#gnome) |
+| X11 sessions, with any desktop | Not complete, and tried only in a test display. See [X11 sessions](#x11-sessions) |
 
 MicFloat needs a 64-bit Intel or AMD PC (x86_64) and a system as new as Ubuntu
 22.04, Debian 12 or Fedora 36 (glibc 2.35).
 
-On a desktop without the GlobalShortcuts portal you can still dictate: in the
-desktop's shortcut settings, give MicFloat's "Start dictation" (the command
-`micfloat`) a key. Press it to start, and again when you are done.
+On a desktop without the GlobalShortcuts portal you can still dictate with a
+key: in the desktop's shortcut settings, give MicFloat's "Start dictation" a
+key, or add a shortcut that runs the command `micfloat` (with its full path,
+`~/.local/bin/micfloat`, if the desktop asks for one). Press it to start, and
+again when you are done.
+
+### GNOME
+
+GNOME's Wayland lacks the part that the pill is made with elsewhere
+(layer-shell), so on GNOME the pill and the clipboard go through XWayland,
+which GNOME runs for older apps. Pasting asks the desktop once, as on KDE.
+
+- **Hold-to-speak** needs the GlobalShortcuts portal, which came with GNOME 48.
+  GNOME asks you to confirm the key, and may offer another one than Super+M,
+  which it uses itself.
+- **On an older GNOME** MicFloat's General page says that the desktop gives no
+  such key. Add a custom shortcut in Settings > Keyboard that runs the command
+  shown there: press it to start, and again when you are done.
+- With the pill colour Auto the pill is always the light one.
+
+Nobody has run MicFloat on GNOME yet. Please report what you see.
+
+### X11 sessions
+
+In an X11 session MicFloat does everything through X11 and asks for no
+permission: the pill is an X11 window, the paste keys are pressed with XTEST,
+and the helper takes the key from the display.
+
+- The pill lets the desktop show through only where a compositor runs (KWin,
+  Xfwm with compositing, picom, ...). Without one it is solid.
+- The key is Super+M. For another one, write a line such as
+  `key = "Ctrl+Alt+D"` or `key = "F9"` under `[shortcut]` in
+  `~/.config/micfloat/settings.toml`, then run `micfloat helper stop` and
+  `micfloat helper &`.
+- **Not yet:** the Settings window does not open in an X11 session. Until it
+  does, start the helper yourself (`micfloat helper &`, for example from
+  your session's autostart), change settings in the file above, and download
+  the speech model in a Wayland session of the same computer.
+
+This was tried only inside a test X server, never on a real X11 desktop.
 
 ## First steps
 
 1. Open **MicFloat** from the app menu.
 2. On the **Models** page, download a model. Moonshine base is the one to
    start with.
-3. Click into any text field, hold **Meta+M**, speak, and let go. The text
-   appears there.
+3. Click into any text field, hold **Meta+M** (the Super or Windows key with
+   M), speak, and let go. The text appears there.
 
-The first time, the desktop asks you to allow the key and the pasting. The
+The first time, a Wayland desktop asks you to allow the key and the pasting. The
 other pages of MicFloat let you change the key, turn pasting off (the text is
 then only copied), fix words that it keeps writing wrong, and change the look
 of the pill.
@@ -117,9 +154,14 @@ These shared libraries. Most desktops have all of them already.
 | `libwayland-client.so.0` | `libwayland-client0` |
 | `libxkbcommon.so.0` | `libxkbcommon0` |
 
-And from the desktop: the XDG desktop portal, with GlobalShortcuts for the key
-and RemoteDesktop for pasting. Without the second one the text is copied, and
-you paste it yourself.
+And from the desktop:
+
+- On Wayland, the XDG desktop portal, with GlobalShortcuts for the key and
+  RemoteDesktop for pasting. Without the second one the text is copied, and
+  you paste it yourself.
+- On GNOME also XWayland, which GNOME installs and starts by default.
+- In an X11 session nothing more: MicFloat speaks X11 itself and needs no X11
+  library. The two Wayland libraries of the table are not needed there.
 
 The speech library and the voice detector are inside the program. No other
 file is needed.
