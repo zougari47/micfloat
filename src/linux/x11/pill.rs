@@ -101,7 +101,8 @@ fn show(
         area(&display)?,
     );
     let ground = look.palette.background.into_rgba8();
-    let mut window = Window::create(&display, visual, place, pixels, [ground[0], ground[1], ground[2]])?;
+    let ground = [ground[0], ground[1], ground[2]];
+    let mut window = Window::create(&display, visual, place, pixels, ground)?;
     if visual.is_some() {
         // A click on the room around the pill goes to the window below.
         window.take_clicks(xproto::Rectangle {
@@ -140,7 +141,12 @@ fn show(
     let mut cancelled = false;
     // Where the pointer is, counted from the top left corner of the pill.
     let mut pointer: Option<Point> = None;
-    let to_pill = |x: i16, y: i16| Point::new(f32::from(x) / scale - room, f32::from(y) / scale - room);
+    let to_pill = |x: i16, y: i16| {
+        Point::new(
+            f32::from(x) / scale - room,
+            f32::from(y) / scale - room,
+        )
+    };
     let mut frames = 0u32;
     let mut last: Option<Instant> = None;
     // When to draw next. Nothing if only something that happens draws.
@@ -156,8 +162,12 @@ fn show(
         } {
             changed = true;
             match event {
-                Event::MotionNotify(moved) => pointer = Some(to_pill(moved.event_x, moved.event_y)),
-                Event::EnterNotify(entered) => pointer = Some(to_pill(entered.event_x, entered.event_y)),
+                Event::MotionNotify(moved) => {
+                    pointer = Some(to_pill(moved.event_x, moved.event_y));
+                }
+                Event::EnterNotify(entered) => {
+                    pointer = Some(to_pill(entered.event_x, entered.event_y));
+                }
                 Event::LeaveNotify(_) => pointer = None,
                 Event::ButtonPress(press) if press.detail == 1 => {
                     let at = to_pill(press.event_x, press.event_y);
@@ -312,9 +322,11 @@ impl<'a> Window<'a> {
             }
             None => (screen.root_depth, screen.root_visual),
         };
-        let four_bytes = |format: &xproto::Format| format.depth == depth && format.bits_per_pixel == 32;
+        let four_bytes =
+            |format: &xproto::Format| format.depth == depth && format.bits_per_pixel == 32;
         if !conn.setup().pixmap_formats.iter().any(four_bytes) {
-            return Err(format!("this screen has {depth} bits of colour, which the pill cannot draw").into());
+            let problem = format!("the pill cannot draw on a screen with {depth} bits of colour");
+            return Err(problem.into());
         }
         let id = conn.generate_id()?;
         conn.create_window(
@@ -331,7 +343,13 @@ impl<'a> Window<'a> {
             &how,
         )?;
         // For compositors and tools: what this window is.
-        conn.change_property8(PropMode::REPLACE, id, AtomEnum::WM_NAME, AtomEnum::STRING, b"MicFloat")?;
+        conn.change_property8(
+            PropMode::REPLACE,
+            id,
+            AtomEnum::WM_NAME,
+            AtomEnum::STRING,
+            b"MicFloat",
+        )?;
         conn.change_property8(
             PropMode::REPLACE,
             id,
@@ -452,7 +470,9 @@ fn for_display(picture: &[u8], ground: Option<[u8; 3]>, from_the_other_end: bool
                 let rest = u32::from(ground) * u32::from(255 - solid) / 255;
                 (u32::from(colour) + rest).min(255) as u8
             };
-            (red, green, blue) = (under(red, ground[0]), under(green, ground[1]), under(blue, ground[2]));
+            red = under(red, ground[0]);
+            green = under(green, ground[1]);
+            blue = under(blue, ground[2]);
             solid = 255;
         }
         if from_the_other_end {
@@ -491,14 +511,18 @@ impl Row {
 fn solid_rows(picture: &[u8], width: usize, height: usize) -> Vec<Row> {
     let mut rows: Vec<Row> = Vec::new();
     for y in 0..height {
-        let solid = |x: &usize| picture.get((y * width + x) * 4 + 3).is_some_and(|solid| *solid >= HALF);
+        let solid = |x: &usize| {
+            let solid = picture.get((y * width + x) * 4 + 3);
+            solid.is_some_and(|solid| *solid >= HALF)
+        };
         let Some(first) = (0..width).find(solid) else {
             continue;
         };
         let last = (0..width).rev().find(solid).unwrap_or(first);
         let (x, wide) = (first as i16, (last - first + 1) as u16);
+        let below = |above: &Row| above.y as usize + above.height as usize == y;
         match rows.last_mut() {
-            Some(above) if above.x == x && above.width == wide && above.y as usize + above.height as usize == y => {
+            Some(above) if above.x == x && above.width == wide && below(above) => {
                 above.height += 1;
             }
             _ => rows.push(Row {
@@ -537,9 +561,10 @@ fn clear_visual(display: &Display) -> Option<xproto::Visualid> {
 /// The settings that X11 programs share, as text: empty if there are none.
 fn resources(display: &Display) -> String {
     let read = || {
+        let (name, text) = (AtomEnum::RESOURCE_MANAGER, AtomEnum::STRING);
         let reply = display
             .connection
-            .get_property(false, display.root(), AtomEnum::RESOURCE_MANAGER, AtomEnum::STRING, 0, 1 << 20)
+            .get_property(false, display.root(), name, text, 0, 1 << 20)
             .ok()?
             .reply()
             .ok()?;
@@ -597,7 +622,12 @@ fn area(display: &Display) -> Result<Area, Failure> {
             width: i32::from(monitor.width),
             height: i32::from(monitor.height),
         };
-        Some(monitors.monitors.iter().map(|monitor| (area(monitor), monitor.primary)).collect::<Vec<_>>())
+        let monitors = monitors.monitors.iter();
+        Some(
+            monitors
+                .map(|monitor| (area(monitor), monitor.primary))
+                .collect::<Vec<_>>(),
+        )
     };
     let monitors = monitors().unwrap_or_default();
     // Through XWayland the display knows the pointer only while it is over
@@ -665,7 +695,13 @@ fn inside(monitor: Area, work: Option<Area>) -> Area {
 /// far the pill stays from the edges of `area`. The room is taken from the
 /// gap, so the pill is in the same place with it and without, and in the
 /// same place as on a desktop with layer-shell.
-fn origin(position: PillPosition, window: (i32, i32), room: i32, gap: i32, area: Area) -> (i32, i32) {
+fn origin(
+    position: PillPosition,
+    window: (i32, i32),
+    room: i32,
+    gap: i32,
+    area: Area,
+) -> (i32, i32) {
     let gap = gap - room;
     let y = if position.is_top() {
         area.y + gap

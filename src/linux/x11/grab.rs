@@ -173,7 +173,8 @@ impl Grab {
         let Some(taken) = &self.taken else {
             return false;
         };
-        Keymap::read(&self.display).is_ok_and(|keymap| keymap.code_of(taken.sign) != Some(taken.code))
+        let keymap = Keymap::read(&self.display);
+        keymap.is_ok_and(|keymap| keymap.code_of(taken.sign) != Some(taken.code))
     }
 
     /// Reads what the display has sent. True if the key went up.
@@ -391,8 +392,8 @@ mod tests {
     fn a_held_key_that_repeats_stays_down() {
         let mut held = false;
         // Up and down at the same moment is the keyboard repeating.
-        let repeating = strokes(&[(true, 100), (false, 600), (true, 600), (false, 640), (true, 640)]);
-        assert_eq!(all_news(repeating, &mut held), [News::Down]);
+        let repeating = [(true, 100), (false, 600), (true, 600), (false, 640), (true, 640)];
+        assert_eq!(all_news(strokes(&repeating), &mut held), [News::Down]);
         assert!(held);
         // The news can come in parts: the key is still down in the next.
         let rest = strokes(&[(false, 680), (true, 680), (false, 700)]);

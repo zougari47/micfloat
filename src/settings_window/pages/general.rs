@@ -73,9 +73,9 @@ fn without_helper() -> String {
 }
 
 /// Where the key is changed in a session whose desktop does not keep it.
-const KEY_IN_SETTINGS: &str = "The key is Super+M, or the one that the line key = \u{201c}Ctrl+Alt+D\u{201d} \
-     names under [shortcut] in ~/.config/micfloat/settings.toml. Switch the shortcut off and \
-     on after you change it.";
+const KEY_IN_SETTINGS: &str = "The key is Super+M, or the one that the line \
+     key = \u{201c}Ctrl+Alt+D\u{201d} names under [shortcut] in \
+     ~/.config/micfloat/settings.toml. Switch the shortcut off and on after you change it.";
 
 fn toggle_paste(settings: &mut Settings) {
     settings.paste_automatically = !settings.paste_automatically;

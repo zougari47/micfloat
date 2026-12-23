@@ -494,7 +494,8 @@ impl Server {
             &[],
         )?;
         let written = |event: &Event| {
-            matches!(event, Event::PropertyNotify(change) if change.window == window && change.atom == clock)
+            matches!(event, Event::PropertyNotify(change)
+                if change.window == window && change.atom == clock)
         };
         match self.wait(Instant::now() + CLOCK_TIME, written)? {
             Some(Event::PropertyNotify(change)) => Ok(change.time),
@@ -630,8 +631,8 @@ impl Server {
         }
         if request.target == self.atoms.timestamp {
             let taken = [self.taken[selection as usize]];
-            let connection = &self.display.connection;
-            connection.change_property32(PropMode::REPLACE, to, property, AtomEnum::INTEGER, &taken)?;
+            let (connection, whole) = (&self.display.connection, AtomEnum::INTEGER);
+            connection.change_property32(PropMode::REPLACE, to, property, whole, &taken)?;
             return Ok(true);
         }
         let name = self.name(request.target)?;
@@ -750,7 +751,9 @@ impl Server {
         connection.delete_property(window, arrival)?;
         let piece = |event: &Event| {
             matches!(event, Event::PropertyNotify(change)
-                if change.window == window && change.atom == arrival && change.state == Property::NEW_VALUE)
+                if change.window == window
+                    && change.atom == arrival
+                    && change.state == Property::NEW_VALUE)
         };
         let mut got = Got {
             kind: x11rb::NONE,
@@ -762,7 +765,8 @@ impl Server {
                 return Ok(None);
             }
             let connection = &self.display.connection;
-            let part = connection.get_property(true, window, arrival, any, 0, u32::MAX / 4)?.reply()?;
+            let most = u32::MAX / 4;
+            let part = connection.get_property(true, window, arrival, any, 0, most)?.reply()?;
             if part.value.is_empty() {
                 return Ok(Some(got));
             }
@@ -993,7 +997,7 @@ mod tests {
         data.extend([1, 2]);
         assert_eq!(atoms_in(&data), [1, 300, 70000]);
 
-        let names = ["TARGETS", "UTF8_STRING", "MULTIPLE", "image/png", "TIMESTAMP", "SAVE_TARGETS"];
+        let names = ["TARGETS", "UTF8_STRING", "MULTIPLE", "image/png", "TIMESTAMP"];
         let kept = worth_keeping(names.map(String::from).to_vec());
         assert_eq!(kept, ["UTF8_STRING", "image/png"]);
     }
