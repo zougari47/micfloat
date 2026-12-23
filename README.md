@@ -157,15 +157,44 @@ of the pill.
 
 ## Models
 
-| Model | Size | Licence | Made by |
-|---|---|---|---|
-| [Moonshine base](https://huggingface.co/csukuangfj2/sherpa-onnx-moonshine-base-en-quantized-2026-02-27) | 141 MB | MIT | Moonshine AI (Useful Sensors) |
-| [Parakeet TDT 0.6B v2](https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8) | 661 MB | CC-BY-4.0 | NVIDIA |
+| Model | Languages | Size | Licence | Made by |
+|---|---|---|---|---|
+| [Moonshine base](https://huggingface.co/csukuangfj2/sherpa-onnx-moonshine-base-en-quantized-2026-02-27) | English | 141 MB | MIT | Moonshine AI (Useful Sensors) |
+| [Moonshine tiny](https://huggingface.co/csukuangfj2/sherpa-onnx-moonshine-tiny-en-quantized-2026-02-27) | English | 44 MB | MIT | Moonshine AI (Useful Sensors) |
+| [Parakeet TDT 0.6B v2](https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8) | English | 661 MB | CC-BY-4.0 | NVIDIA |
+| [Parakeet TDT 0.6B v3](https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8) | 25 European languages | 672 MB | CC-BY-4.0 | NVIDIA |
+| [Whisper base](https://huggingface.co/csukuangfj/sherpa-onnx-whisper-base) | 99 languages | 161 MB | MIT | OpenAI |
+| [Whisper small](https://huggingface.co/csukuangfj/sherpa-onnx-whisper-small) | 99 languages | 375 MB | MIT | OpenAI |
+| [Whisper large v3 turbo](https://huggingface.co/csukuangfj/sherpa-onnx-whisper-turbo) | 99 languages | 1037 MB | MIT | OpenAI |
+| [Moonshine base Arabic](https://huggingface.co/csukuangfj2/sherpa-onnx-moonshine-base-ar-quantized-2026-02-27) | Arabic | 141 MB | Moonshine Community Licence | Moonshine AI (Useful Sensors) |
 
-Both are for English. Moonshine base is fast and light. Parakeet is more
-accurate and needs more memory and time. A model is downloaded from Hugging
-Face only when you press Download, in the form made for sherpa-onnx, and is
-kept in `~/.local/share/micfloat/models`.
+Moonshine base is the one to start with: fast and light. Moonshine tiny is
+smaller and faster, for a weak PC, and makes more mistakes. Parakeet v2 is
+more accurate and needs more memory and time.
+
+For other languages: Parakeet v3 writes French, German, Spanish and 22 more
+European languages, and finds the language by itself. Whisper writes 99
+languages, Arabic and French among them. It is slower, and the small sizes
+make many mistakes outside the big languages; large v3 turbo is the most
+accurate and wants a strong PC. Whisper finds the language by itself too. If
+it gets yours wrong, choose it in the list on the card of the model.
+Moonshine base Arabic is fast and light, and writes Arabic only.
+
+The search box of the Models page finds a model by its name, its language
+(`arabic`, `fr`), its author, or a word such as `small` or `fast`.
+
+The list of models is built into MicFloat, so it is there without the
+internet. A model is downloaded from Hugging Face only when you press
+Download, in the form made for sherpa-onnx, and is kept in
+`~/.local/share/micfloat/models`. Every file is checked against the size and
+the SHA-256 that MicFloat knows for it.
+
+What the licences ask of you: MIT and CC-BY-4.0 let you use a model for
+anything; CC-BY-4.0 asks you to name NVIDIA when you pass the model on. The
+Moonshine Community Licence of the Arabic model is free of charge for
+personal use and for research. Who uses it for work has to register with
+Moonshine AI, and may not earn more than one million US dollars a year. Its
+text comes with the model, as the file `LICENSE`. Powered by Moonshine AI.
 
 ## Offline by default
 

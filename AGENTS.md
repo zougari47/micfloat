@@ -31,12 +31,24 @@ Every file starts with a `//!` comment that says what it is for.
 
 - `src/linux/` holds all platform code: the pill, the portals, the clipboard, autostart, the single-instance files, and the places of the user's files. `src/linux/x11/` is the X11 way of doing what the files next to it do the Wayland way. The rest of `src/` stays free of platform code, so that another platform is a sibling of this folder.
 - The pill is three files without platform code and one with. `src/pill_motion.rs` works out how the pill looks at every moment: it is told what happened and how much time has passed, asks no clock and knows no window, and its tests run it frame by frame. `src/meter.rs` moves the bars and `src/pill_look.rs` draws. `src/linux/pill.rs` only makes the surface, tells the time and takes the clicks; `src/linux/x11/pill.rs` does the same with an X11 window, and a pill for another platform reuses the rest as well. With `smooth_animations = false` under `[pill]` the pill is what it was before it could move, pixel for pixel: keep that when the motion changes.
-- `src/settings_window/`: one file per page in `pages/`. What a page knows and does lives next to it (`library.rs`, `key_form.rs`, `pill_form.rs`, `word_list.rs`) and is tested without a window.
+- `src/settings_window/`: one file per page in `pages/`. What a page knows and does lives next to it (`library.rs`, `model_list.rs`, `key_form.rs`, `pill_form.rs`, `word_list.rs`) and is tested without a window.
+- `src/models/`: the speech models. `catalogue.rs` is the list, built into the program: there is no list from the internet. `languages.rs` names the languages, and `mod.rs` knows what is on the disk. See Models below.
 - `src/helper/`: the helper. `presses.rs` decides what a press means, with no clock and no process in it.
 - `src/online/`: Speechmatics. It runs only when the settings say online; the model on the computer and the online service never stand in for each other.
 - `vendor/softbuffer/` and `vendor/fontdb/`: patched copies of two crates, wired in by `[patch.crates-io]`. The `MICFLOAT.md` in each says why and when to delete it. The pill loads one font through `src/linux/fonts.rs`, not every font of the computer; the Settings window loads them all.
 - `assets/silero-vad/`: the voice detector, compiled into the program.
 - `packaging/linux/`: the desktop file, and `build-packages.sh`, which builds the .deb and the .rpm from a built program. `install.sh` and that script write the full path of the program into the `Exec` lines of the desktop file.
+
+## Models
+
+- To add a model, add one entry to `ALL` in `src/models/catalogue.rs`, its size to the test `the_catalogue_is_sound`, and a row to the table in the README. Every file is pinned: a Hugging Face address with the full hash of a revision, the size and the SHA-256. `https://huggingface.co/api/models/<repo>/tree/<revision>` gives the size of each file and the SHA-256 of each large one (`lfs.oid`) without a download; a small text file has to be fetched and hashed. Say the licence as it is, and what it asks, in the README.
+- A model has a kind (`Kind` in `src/models/mod.rs`): Moonshine, Parakeet or Whisper. `config` in `src/transcribe.rs` loads each kind, and is the one place with the names that the files have on the disk. A file can have a longer name where it comes from: its address only has to end with the name on the disk. A model of a new kind needs a new `Kind`, its lines in `config`, and its longest piece.
+- Only sherpa-onnx runs models. Read the config types in the crate's source (`~/.cargo/registry/src/*/sherpa-onnx-*/src/offline_asr.rs`) before you write a loader.
+- `Kind::longest_piece` is how many seconds a model takes at once, and `src/pieces.rs` cuts no piece longer. Whisper gets 28: the library drops what comes after 29.5 seconds, and `src/transcribe.rs` adds 0.6 seconds of silence to each piece.
+- Whisper can be told the language: the key `language` of the settings, chosen on the card of the model in use. Only a code from `Kind::languages_to_tell` may reach the library, which ends the program on a code that it does not know. Parakeet v3 finds the language by itself and cannot be told.
+- The search box looks through the name, author, licence, description and languages of a model (`matches` in `src/settings_window/model_list.rs`). So a word in a description is a word that finds the model: write descriptions with that in mind.
+- Moonshine base and tiny ran here. Parakeet v3, the three Whisper models and Moonshine base Arabic were never run: their loaders are written from the crate's source. Treat a report about them as news.
+- The model is chosen by the user only. Moonshine base is the default, nothing is downloaded without a press on Download, and the program never changes to the online service by itself.
 
 ## Desktops
 
@@ -72,7 +84,7 @@ The desktop knows the app as `com.alpha.micfloat`. The portal accepts that name 
 | Autostart of the helper | `~/.config/autostart/com.alpha.micfloat.helper.desktop`, written by the Settings window |
 | Locks, sockets, helper status | `$XDG_RUNTIME_DIR/micfloat*` |
 
-The XDG variables move these. `MICFLOAT_MODEL_DIR` names a model folder for tests, `MICFLOAT_SPEECHMATICS_URL` another address for the online service, and `MICFLOAT_TIMING=1` prints startup timings.
+The XDG variables move these. `MICFLOAT_MODEL_DIR` names a model folder for tests (a folder named after a model of the catalogue is that model, any other is known by its files), `MICFLOAT_SPEECHMATICS_URL` another address for the online service, and `MICFLOAT_TIMING=1` prints startup timings.
 
 ## Trying it on screen
 
