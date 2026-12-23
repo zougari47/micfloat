@@ -14,6 +14,7 @@ use super::Message;
 use super::key_form::KeyForm;
 use super::library::Library;
 use super::look::Look;
+use super::model_list::ModelList;
 use super::pill_form::PillForm;
 use super::word_list::WordList;
 use crate::helper::remote::Seen;
@@ -40,6 +41,8 @@ pub struct Page {
 pub struct Context<'a> {
     pub settings: &'a Settings,
     pub library: &'a Library,
+    /// The search box of the Models page.
+    pub list: &'a ModelList,
     pub words: &'a WordList,
     pub pill: &'a PillForm,
     pub key: &'a KeyForm,
@@ -50,6 +53,9 @@ pub struct Context<'a> {
     /// Which of the page's controls the keyboard is on.
     pub focus: Option<usize>,
 }
+
+/// The name of the page with the models.
+pub const MODELS: &str = "Models";
 
 /// For a page on which the arrow keys do nothing.
 pub fn no_arrows(_context: &Context, _control: usize, _right: bool) -> Option<Message> {

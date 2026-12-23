@@ -5,6 +5,7 @@ mod color_picker;
 mod key_form;
 mod library;
 mod look;
+mod model_list;
 mod pages;
 mod pill_form;
 mod pill_preview;
@@ -29,6 +30,7 @@ use crate::settings::{Settings, ShortcutMode};
 use key_form::KeyForm;
 use library::{Action, Library};
 use look::Look;
+use model_list::ModelList;
 use pages::{Context, Page};
 use pill_form::PillForm;
 use word_list::WordList;
@@ -52,6 +54,20 @@ fn way_down(control: usize, controls: usize) -> f32 {
     }
 }
 
+/// Where the keyboard is after Enter on a button of a model, as a place
+/// among the controls of the page: where it was, if that is still a control
+/// of this model. The press may have taken the button away, or moved the
+/// model to another part of the page: then the keyboard is on the first
+/// control of the model, and not on a button of another one.
+fn stays_with_model(place: usize, model: usize, controls: &[Message]) -> usize {
+    let of_model = |message: &Message| matches!(message, Message::Model(index, _) if *index == model);
+    if controls.get(place).is_some_and(of_model) {
+        return place;
+    }
+    let first = controls.iter().position(of_model);
+    first.unwrap_or(place.min(controls.len().saturating_sub(1)))
+}
+
 #[derive(Debug, Clone)]
 pub enum Message {
     /// A click on a page name.
@@ -62,6 +78,8 @@ pub enum Message {
     Model(usize, Action),
     /// News from a download: the model, which of its downloads, and what.
     Download(usize, u32, download::Event),
+    /// Something typed in the search box of the Models page.
+    Models(model_list::Action),
     /// Something chosen, picked or typed on the Pill page.
     Pill(pill_form::Action),
     /// Something typed or pressed on the My words page.
@@ -139,6 +157,7 @@ pub fn run(page: Option<&str>) -> Result<i32, String> {
         let state = State {
             settings,
             library: Library::new(linux::models_dir(), downloads.clone()),
+            list: ModelList::default(),
             words: WordList::default(),
             pill: PillForm::default(),
             key: KeyForm::new(KeyFile::of_user(), answers.clone()),
@@ -215,6 +234,7 @@ fn focused_field(fields: &'static [&'static str]) -> Task<Option<usize>> {
 struct State {
     settings: Settings,
     library: Library,
+    list: ModelList,
     words: WordList,
     pill: PillForm,
     key: KeyForm,
@@ -254,9 +274,20 @@ impl State {
                 }
             }
             Message::Download(index, run, event) => {
+                let listed = self.list.listing(&self.library);
                 if self.library.hear(index, run, event, &mut self.settings) {
                     self.save();
                 }
+                // A download that ends moves its model up the page, and the
+                // keyboard's ring would be on another button than before.
+                if self.page().name == pages::MODELS && self.list.listing(&self.library) != listed {
+                    self.focus = None;
+                }
+            }
+            Message::Models(action) => {
+                self.focus = None;
+                let outcome = self.list.act(action);
+                return self.follow(outcome);
             }
             Message::Pill(action) => {
                 self.focus = None;
@@ -414,6 +445,7 @@ impl State {
         Context {
             settings: &self.settings,
             library: &self.library,
+            list: &self.list,
             words: &self.words,
             pill: &self.pill,
             key: &self.key,
@@ -475,13 +507,25 @@ impl State {
             Some(control) => {
                 let mut controls = (self.page().controls)(&self.context());
                 if control < controls.len() {
-                    let task = self.update(controls.swap_remove(control));
+                    let pressed = controls.swap_remove(control);
+                    let model = match pressed {
+                        Message::Model(model, _) => Some(model),
+                        _ => None,
+                    };
+                    let task = self.update(pressed);
                     // A click takes the focus away, a key keeps it, unless
                     // the press moved it to a text field. The press may
                     // have taken controls away: then the last one has it.
-                    let controls = (self.page().controls)(&self.context()).len();
-                    let last = pages::ALL.len() + controls.saturating_sub(1);
+                    let controls = (self.page().controls)(&self.context());
+                    let last = pages::ALL.len() + controls.len().saturating_sub(1);
+                    let kept = self.focus.is_none();
                     self.focus = self.focus.or(Some(focus.min(last)));
+                    if let Some(model) = model
+                        && kept
+                    {
+                        let place = stays_with_model(control, model, &controls);
+                        self.focus = Some(pages::ALL.len() + place);
+                    }
                     return task;
                 }
             }
@@ -588,6 +632,30 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_keyboard_stays_with_the_model_whose_button_was_pressed() {
+        let search = || Message::Models(model_list::Action::Focus);
+        let of = |model, action| Message::Model(model, action);
+        // "Use" of model 2 was pressed, at place 6, and is gone now.
+        let controls = [
+            search(),
+            of(0, Action::OpenSource),
+            of(0, Action::Delete),
+            of(2, Action::OpenSource),
+            of(2, Action::Delete),
+            of(1, Action::OpenSource),
+            of(1, Action::Download),
+        ];
+        assert_eq!(stays_with_model(6, 2, &controls), 3);
+        // A place that is still a control of the model is kept.
+        assert_eq!(stays_with_model(4, 2, &controls), 4);
+        assert_eq!(stays_with_model(3, 2, &controls), 3);
+        // A model that the search no longer shows: the last control has it.
+        assert_eq!(stays_with_model(2, 5, &controls), 2);
+        assert_eq!(stays_with_model(9, 5, &controls), 6);
+        assert_eq!(stays_with_model(0, 5, &[]), 0);
+    }
 
     #[test]
     fn a_long_page_scrolls_from_its_first_control_to_its_last() {

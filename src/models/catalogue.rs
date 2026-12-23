@@ -185,8 +185,8 @@ pub const ALL: &[Model] = &[
         author: "OpenAI",
         licence: "MIT",
         languages: WHISPER,
-        description: "Many languages in a small download. Slower than Moonshine, and weak with \
-                      Arabic and with smaller languages.",
+        description: "Many languages in a light download. Takes its time, and is weak with \
+                      Arabic and with less common languages.",
         source: "https://huggingface.co/csukuangfj/sherpa-onnx-whisper-base",
         kind: Kind::Whisper,
         files: &[
@@ -219,8 +219,7 @@ pub const ALL: &[Model] = &[
         author: "OpenAI",
         licence: "MIT",
         languages: WHISPER,
-        description: "Many languages, with far fewer mistakes than Whisper base. Slow on a \
-                      weak PC.",
+        description: "Many languages, with far fewer mistakes. Slow on a weak PC.",
         source: "https://huggingface.co/csukuangfj/sherpa-onnx-whisper-small",
         kind: Kind::Whisper,
         files: &[

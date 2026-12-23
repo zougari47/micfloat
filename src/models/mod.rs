@@ -80,7 +80,9 @@ pub struct Model {
     pub licence: &'static str,
     /// The languages it writes, by their codes in `languages`.
     pub languages: &'static [&'static str],
-    /// One line that helps to choose. The card says the languages itself.
+    /// A line or two that help to choose. The card says the languages
+    /// itself. The search box looks through these words too, so a model is
+    /// found by "fast" or "small" only if its description says so.
     pub description: &'static str,
     /// A page about the files, for the user to read.
     pub source: &'static str,

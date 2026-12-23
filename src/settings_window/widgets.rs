@@ -335,6 +335,47 @@ impl Cross {
     }
 }
 
+/// A magnifying glass, the sign of a search box.
+pub fn magnifier(look: Look) -> Part {
+    Canvas::new(Magnifier(look))
+        .width(MAGNIFIER)
+        .height(MAGNIFIER)
+        .into()
+}
+
+const MAGNIFIER: f32 = 16.0;
+
+struct Magnifier(Look);
+
+impl canvas::Program<Message> for Magnifier {
+    type State = Kept<Look>;
+
+    fn draw(
+        &self,
+        kept: &Self::State,
+        renderer: &Renderer,
+        _theme: &Theme,
+        bounds: Rectangle,
+        _cursor: mouse::Cursor,
+    ) -> Vec<canvas::Geometry> {
+        let paint = |frame: &mut Frame| self.paint(frame);
+        vec![kept.draw(renderer, bounds.size(), self.0, paint)]
+    }
+}
+
+impl Magnifier {
+    fn paint(&self, frame: &mut Frame) {
+        let glass = Path::circle(Point::new(6.5, 6.5), 4.75);
+        let handle = Path::line(Point::new(10.25, 10.25), Point::new(14.0, 14.0));
+        let stroke = Stroke::default()
+            .with_width(1.5)
+            .with_color(self.0.muted)
+            .with_line_cap(canvas::LineCap::Round);
+        frame.stroke(&glass, stroke);
+        frame.stroke(&handle, stroke);
+    }
+}
+
 /// The keys of a shortcut, each drawn as a key of the keyboard. The shortcut
 /// is written as desktops write it, such as "Meta+M".
 pub fn key_caps(look: Look, shortcut: &str) -> Part {

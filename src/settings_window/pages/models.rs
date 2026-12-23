@@ -2,19 +2,20 @@ use iced::widget::{Space, column, container, row, text};
 use iced::{Element, Length};
 
 use super::{Context, Page};
-use crate::models::{self, Model, megabytes};
+use crate::models::{self, megabytes};
 use crate::settings::Transcription;
 use crate::settings_window::Message;
 use crate::settings_window::library::{Action, Status};
 use crate::settings_window::look;
+use crate::settings_window::model_list;
 use crate::settings_window::widgets::{self, Role};
 
 pub const PAGE: Page = Page {
-    name: "Models",
+    name: super::MODELS,
     view,
     controls,
     arrows: super::no_arrows,
-    fields: &[],
+    fields: model_list::FIELDS,
     before_fields: 0,
 };
 
@@ -66,10 +67,18 @@ fn buttons(context: &Context, index: usize) -> Vec<Button> {
     }
 }
 
-/// For each model the link to its source, then its buttons.
+/// What Tab stops at, with what Enter does there.
+///
+/// The search box comes first. If it finds nothing, the way back to all
+/// models is next. Then, for each model that is listed: the link to its
+/// source, and its buttons.
 fn controls(context: &Context) -> Vec<Message> {
-    let mut controls = Vec::new();
-    for index in 0..models::ALL.len() {
+    let listing = context.list.listing(context.library);
+    let mut controls = vec![Message::Models(model_list::Action::Focus)];
+    if listing.is_empty() {
+        controls.push(Message::Models(model_list::Action::Clear));
+    }
+    for index in listing.on_computer.into_iter().chain(listing.to_download) {
         controls.push(Message::Model(index, Action::OpenSource));
         let buttons = buttons(context, index);
         controls.extend(
@@ -93,24 +102,38 @@ fn view(context: &Context) -> Element<'static, Message> {
     } else {
         "A model turns your voice into text. Download one to start dictating."
     };
-    let mut parts = vec![widgets::line(
-        intro,
-        if in_use.is_some() || online {
-            look.muted
-        } else {
-            look.ink
-        },
-    )];
-    // Counts the controls, in the order of `controls`.
-    let mut control = 0;
-    for (index, model) in models::ALL.iter().enumerate() {
-        parts.push(card(
-            context,
-            index,
-            model,
-            in_use == Some(index),
-            &mut control,
-        ));
+    let mut parts = vec![
+        widgets::line(
+            intro,
+            if in_use.is_some() || online {
+                look.muted
+            } else {
+                look.ink
+            },
+        ),
+        search_box(context),
+    ];
+    // Counts the controls, in the order of `controls`. The search box is
+    // the first one.
+    let mut control = 1;
+    let listing = context.list.listing(context.library);
+    if listing.is_empty() {
+        control += 1;
+        parts.push(nothing_found(context, context.focus == Some(control - 1)));
+    }
+    // Without a model on the computer there is one list, and no headings.
+    let headings = !listing.on_computer.is_empty();
+    if headings {
+        parts.push(widgets::heading(look, "On this computer"));
+    }
+    for index in listing.on_computer {
+        parts.push(card(context, index, in_use == Some(index), &mut control));
+    }
+    if headings && !listing.to_download.is_empty() {
+        parts.push(widgets::heading(look, "More models"));
+    }
+    for index in listing.to_download {
+        parts.push(card(context, index, false, &mut control));
     }
     let disk_use = format!(
         "Models use {} of disk space. Nothing is downloaded unless you ask.",
@@ -120,8 +143,48 @@ fn view(context: &Context) -> Element<'static, Message> {
     widgets::page(parts)
 }
 
-fn card(context: &Context, index: usize, model: &Model, in_use: bool, control: &mut usize) -> Part {
+/// Where the user types to find a model.
+fn search_box(context: &Context) -> Part {
     let look = context.look;
+    let field = widgets::field(
+        look,
+        model_list::FIELDS[0],
+        "Search by name or language",
+        &context.list.search,
+        |typed| Message::Models(model_list::Action::Typed(typed)),
+        // Enter leaves the keyboard where it is.
+        Message::Models(model_list::Action::Focus),
+    );
+    let sign = container(widgets::magnifier(look)).padding(iced::Padding::ZERO.left(9));
+    let parts = row![sign, field].spacing(9).align_y(iced::Center);
+    widgets::card(look, vec![container(parts).padding(2).into()])
+}
+
+/// What the page says when no model matches what is typed.
+fn nothing_found(context: &Context, focused: bool) -> Part {
+    let look = context.look;
+    let words = format!(
+        "No model matches \u{201c}{}\u{201d}. Try a language, such as French, or a name.",
+        context.list.search.trim()
+    );
+    let words = text(words)
+        .size(look::SMALL)
+        .color(look.muted)
+        .line_height(1.45)
+        .width(Length::Fill);
+    let all = widgets::link(
+        look,
+        "Show all models",
+        focused,
+        Message::Models(model_list::Action::Clear),
+    );
+    let parts = row![words, all].spacing(16).align_y(iced::Center);
+    widgets::card(look, vec![container(parts).padding([9, 12]).into()])
+}
+
+fn card(context: &Context, index: usize, in_use: bool, control: &mut usize) -> Part {
+    let look = context.look;
+    let model = &models::ALL[index];
     let mut focused = || {
         *control += 1;
         context.focus == Some(*control - 1)
@@ -156,6 +219,7 @@ fn card(context: &Context, index: usize, model: &Model, in_use: bool, control: &
         small(model.description.into()).color(look.muted),
     ]
     .spacing(3);
+    let mut parts = column![about].spacing(12);
 
     // What is said next to the buttons.
     let status = context.library.status(index);
@@ -190,7 +254,6 @@ fn card(context: &Context, index: usize, model: &Model, in_use: bool, control: &
         ));
     }
 
-    let mut parts = column![about].spacing(12);
     if let Status::Downloading { done } = status {
         parts = parts.push(widgets::progress(look, *done as f32 / model.size() as f32));
     }
