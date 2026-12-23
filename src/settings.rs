@@ -277,9 +277,17 @@ impl Settings {
         path().map_or_else(Self::default, |path| Self::load_from(&path))
     }
 
-    pub fn save(&self) -> io::Result<()> {
+    /// Saves what the Settings window holds. Nothing in the window changes
+    /// `key` under `[shortcut]`: the user writes that line into the file,
+    /// also while the window is open, so the line of the file stays.
+    pub fn save(&mut self) -> io::Result<()> {
         let path = path().ok_or_else(|| io::Error::other("there is no config directory"))?;
-        self.save_to(&path)
+        self.save_around_key(&path)
+    }
+
+    fn save_around_key(&mut self, path: &Path) -> io::Result<()> {
+        self.shortcut.key = Self::load_from(path).shortcut.key;
+        self.save_to(path)
     }
 
     fn load_from(path: &Path) -> Self {
@@ -931,6 +939,27 @@ mod tests {
                      [[words]]\nheard = \"tory\"\nwrite = \"Tauri\"\n";
         assert!(text.ends_with(words), "{text}");
         assert_eq!(Settings::load_from(&path), settings);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_save_keeps_the_key_that_the_user_wrote_meanwhile() {
+        let dir = dir("key-meanwhile");
+        let path = dir.join("settings.toml");
+        fs::write(&path, "[shortcut]\nkey = \"F9\"\n").unwrap();
+        // The window read the file, and then the user changed the line.
+        let mut held = Settings::load_from(&path);
+        fs::write(&path, "[shortcut]\nkey = \"F8\"\n").unwrap();
+        held.shortcut.enabled = false;
+        held.save_around_key(&path).unwrap();
+        let saved = Settings::load_from(&path);
+        assert_eq!(saved.shortcut.key.as_deref(), Some("F8"));
+        assert!(!saved.shortcut.enabled);
+        assert_eq!(held, saved);
+        // A line that the user took out is not written back either.
+        fs::write(&path, "[shortcut]\nenabled = false\n").unwrap();
+        held.save_around_key(&path).unwrap();
+        assert_eq!(Settings::load_from(&path).shortcut.key, None);
         fs::remove_dir_all(&dir).unwrap();
     }
 }
