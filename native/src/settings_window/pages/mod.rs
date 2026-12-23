@@ -14,6 +14,7 @@ use super::Message;
 use super::key_form::KeyForm;
 use super::library::Library;
 use super::look::Look;
+use super::pill_form::PillForm;
 use super::word_list::WordList;
 use crate::helper::remote::Seen;
 use crate::settings::Settings;
@@ -40,6 +41,7 @@ pub struct Context<'a> {
     pub settings: &'a Settings,
     pub library: &'a Library,
     pub words: &'a WordList,
+    pub pill: &'a PillForm,
     pub key: &'a KeyForm,
     /// What is known about the helper that waits for the shortcut. Nothing
     /// until it has been looked at.

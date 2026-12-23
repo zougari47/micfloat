@@ -1,10 +1,12 @@
 //! The Settings window: a normal desktop window with a list of pages on the
 //! left and the chosen page on the right. Every change is saved at once.
 
+mod color_picker;
 mod key_form;
 mod library;
 mod look;
 mod pages;
+mod pill_form;
 mod pill_preview;
 mod switch;
 mod widgets;
@@ -23,11 +25,12 @@ use crate::helper::remote::{self, Seen, Watch};
 use crate::linux::instance::{self, Claim};
 use crate::linux::key_file::KeyFile;
 use crate::linux::{self, APP_ID, color_scheme};
-use crate::settings::{self, PillColor, PillPosition, PillSize, Settings, ShortcutMode};
+use crate::settings::{Settings, ShortcutMode};
 use key_form::KeyForm;
 use library::{Action, Library};
 use look::Look;
 use pages::{Context, Page};
+use pill_form::PillForm;
 use word_list::WordList;
 
 const SIZE: Size = Size::new(760.0, 560.0);
@@ -46,8 +49,8 @@ pub enum Message {
     Model(usize, Action),
     /// News from a download: the model, which of its downloads, and what.
     Download(usize, u32, download::Event),
-    /// A click on a choice of the Pill page.
-    Pill(PillChoice),
+    /// Something chosen, picked or typed on the Pill page.
+    Pill(pill_form::Action),
     /// Something typed or pressed on the My words page.
     Words(word_list::Action),
     /// Something typed or pressed on the Online page, or an answer of the
@@ -78,23 +81,6 @@ pub enum ShortcutAction {
     Key,
     /// What the helper is doing has changed.
     Seen(Seen),
-}
-
-#[derive(Debug, Clone, Copy)]
-pub enum PillChoice {
-    Color(PillColor),
-    Size(PillSize),
-    Position(PillPosition),
-}
-
-impl PillChoice {
-    fn apply(self, pill: &mut settings::Pill) {
-        match self {
-            Self::Color(color) => pill.color = color,
-            Self::Size(size) => pill.size = size,
-            Self::Position(position) => pill.position = position,
-        }
-    }
 }
 
 /// Shows the window until the user closes it, first on the named page if
@@ -138,6 +124,7 @@ pub fn run(page: Option<&str>) -> Result<i32, String> {
             settings,
             library: Library::new(linux::models_dir(), downloads.clone()),
             words: WordList::default(),
+            pill: PillForm::default(),
             key: KeyForm::new(KeyFile::of_user(), answers.clone()),
             helper: None,
             helper_watch,
@@ -194,7 +181,11 @@ fn focused_field(fields: &'static [&'static str]) -> Task<Option<usize>> {
         .enumerate()
         .fold(Task::done(None), |found, (index, id)| {
             found.then(move |found: Option<usize>| {
-                operation::is_focused(*id).map(move |is| found.or(is.then_some(index)))
+                // A field that is not on the page now gives no answer, and
+                // collecting turns that into an answer: not in this one.
+                operation::is_focused(*id)
+                    .collect()
+                    .map(move |is| found.or(is.contains(&true).then_some(index)))
             })
         })
 }
@@ -203,6 +194,7 @@ struct State {
     settings: Settings,
     library: Library,
     words: WordList,
+    pill: PillForm,
     key: KeyForm,
     /// What was last seen of the shortcut's helper. Nothing until it has
     /// been looked at, and again after it was switched.
@@ -244,10 +236,10 @@ impl State {
                     self.save();
                 }
             }
-            Message::Pill(choice) => {
+            Message::Pill(action) => {
                 self.focus = None;
-                choice.apply(&mut self.settings.pill);
-                self.save();
+                let outcome = self.pill.act(action, &mut self.settings.pill);
+                return self.follow(outcome);
             }
             Message::Words(action) => {
                 self.focus = None;
@@ -380,6 +372,7 @@ impl State {
             settings: &self.settings,
             library: &self.library,
             words: &self.words,
+            pill: &self.pill,
             key: &self.key,
             helper: self.helper.as_ref(),
             look: self.look,
@@ -425,8 +418,11 @@ impl State {
                 if control < controls.len() {
                     let task = self.update(controls.swap_remove(control));
                     // A click takes the focus away, a key keeps it, unless
-                    // the press moved it to a text field.
-                    self.focus = self.focus.or(Some(focus));
+                    // the press moved it to a text field. The press may
+                    // have taken controls away: then the last one has it.
+                    let controls = (self.page().controls)(&self.context()).len();
+                    let last = pages::ALL.len() + controls.saturating_sub(1);
+                    self.focus = self.focus.or(Some(focus.min(last)));
                     return task;
                 }
             }

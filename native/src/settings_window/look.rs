@@ -6,7 +6,7 @@
 
 use iced::font::{Family, Weight};
 use iced::theme::Palette;
-use iced::widget::{button, container, progress_bar, scrollable, text_input};
+use iced::widget::{button, container, progress_bar, scrollable, slider, text_input};
 use iced::{Border, Color, Font, Theme, border};
 
 use super::widgets::Role;
@@ -51,6 +51,9 @@ pub struct Look {
     /// A piece of desktop behind the preview of the pill: a middle tone, on
     /// which light and dark pills both stand out.
     pub desktop: Color,
+    /// The lines of a page on that desktop, which show through a pill that
+    /// is transparent.
+    pub desktop_lines: Color,
     pub switch_on: Color,
     pub switch_off: Color,
     pub knob_on: Color,
@@ -88,6 +91,7 @@ impl Look {
                 badge: Color::from_rgb8(0x45, 0x40, 0x3a),
                 selection: Color::from_rgb8(0x5e, 0x4b, 0x33),
                 desktop: Color::from_rgb8(0x4d, 0x49, 0x43),
+                desktop_lines: Color::from_rgb8(0x62, 0x5d, 0x56),
                 switch_on: Color::from_rgb8(0xf4, 0xee, 0xdf),
                 switch_off: Color::from_rgb8(0x4a, 0x45, 0x3f),
                 knob_on: Color::from_rgb8(0x24, 0x22, 0x20),
@@ -113,6 +117,7 @@ impl Look {
                 badge: Color::from_rgb8(0xe0, 0xd8, 0xc7),
                 selection: Color::from_rgb8(0xf0, 0xd9, 0xb5),
                 desktop: Color::from_rgb8(0xcd, 0xc5, 0xb5),
+                desktop_lines: Color::from_rgb8(0xb7, 0xae, 0x9c),
                 switch_on: Color::from_rgb8(0x2b, 0x27, 0x22),
                 switch_off: Color::from_rgb8(0xcf, 0xc3, 0xa9),
                 knob_on: Color::from_rgb8(0xff, 0xfd, 0xf7),
@@ -316,6 +321,85 @@ impl Look {
         button::Style {
             text_color: if chosen || hovered { self.ink } else { self.muted },
             ..button::Style::default()
+        }
+    }
+
+    /// One of the user's own colours, with its name. Pressed, it opens the
+    /// picker for that colour.
+    pub fn well(&self, open: bool, focused: bool, status: button::Status) -> button::Style {
+        let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
+        let background = if open {
+            self.badge
+        } else if hovered {
+            self.row_hover
+        } else {
+            self.window
+        };
+        button::Style {
+            background: Some(background.into()),
+            text_color: self.ink,
+            border: Border {
+                color: if focused { self.focus } else { self.line },
+                width: if focused { 2.0 } else { 1.0 },
+                radius: BUTTON_RADIUS.into(),
+            },
+            snap: true,
+            ..button::Style::default()
+        }
+    }
+
+    /// A small round sample of a colour.
+    pub fn chip(&self, colour: Color) -> container::Style {
+        container::Style {
+            background: Some(colour.into()),
+            border: Border {
+                color: self.switch_off,
+                width: 1.0,
+                radius: 99.0.into(),
+            },
+            ..container::Style::default()
+        }
+    }
+
+    /// The small pill in one of the places on the drawing of the screen.
+    pub fn place_mark(&self, chosen: bool) -> container::Style {
+        container::Style {
+            background: Some(if chosen { self.ink } else { self.switch_off }.into()),
+            border: border::rounded(99),
+            ..container::Style::default()
+        }
+    }
+
+    /// A bar with a knob that is dragged along it.
+    pub fn slider(&self, status: slider::Status) -> slider::Style {
+        let knob = match status {
+            slider::Status::Active => self.ink,
+            slider::Status::Hovered | slider::Status::Dragged => self.main_hover,
+        };
+        slider::Style {
+            rail: slider::Rail {
+                backgrounds: (self.ink.into(), self.switch_off.into()),
+                width: 4.0,
+                border: border::rounded(2),
+            },
+            handle: slider::Handle {
+                shape: slider::HandleShape::Circle { radius: 8.0 },
+                background: knob.into(),
+                border_width: 2.0,
+                border_color: self.card,
+            },
+        }
+    }
+
+    /// The keyboard's ring around something that has no ring of its own.
+    pub fn ring(&self, focused: bool) -> container::Style {
+        container::Style {
+            border: Border {
+                color: if focused { self.focus } else { Color::TRANSPARENT },
+                width: 2.0,
+                radius: 99.0.into(),
+            },
+            ..container::Style::default()
         }
     }
 

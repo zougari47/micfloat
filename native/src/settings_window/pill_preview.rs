@@ -10,11 +10,12 @@ use iced::{
     window,
 };
 
+use super::color_picker::Hsv;
 use super::look::{Look, ROW_RADIUS};
 use super::widgets::Kept;
 use crate::meter::{Bars, Level, Motion};
 use crate::pill_look::{self, Content, Palette, Pointer};
-use crate::settings::{Pill, PillColor, PillPosition};
+use crate::settings::{Pill, PillColor, PillPosition, Side};
 
 /// Slower than the real pill: it only has to look alive.
 const FRAME: Duration = Duration::from_millis(50);
@@ -24,13 +25,22 @@ const MARGIN: f32 = 14.0;
 /// The height of that piece: the large pill and some room to move in.
 const DESKTOP_HEIGHT: f32 = 100.0;
 
-/// A piece of desktop with the pill on it: in its real size, at the top or
-/// the bottom as chosen, with bars that move as if someone talked.
+/// The lines of the page on that desktop: how thick, how far apart, and how
+/// long the words and the gaps between them are, one after the other.
+const LINE_HEIGHT: f32 = 5.0;
+const LINE_STEP: f32 = 15.0;
+const WORDS: [f32; 7] = [46.0, 28.0, 64.0, 36.0, 52.0, 22.0, 40.0];
+const WORD_GAP: f32 = 9.0;
+
+/// A piece of desktop with the pill on it: in its real size, in the place
+/// that was chosen, moving as if someone talked. A page lies on the desktop,
+/// to show how much of it a transparent pill lets through.
 pub fn preview<Message: 'static>(look: Look, pill: Pill) -> Element<'static, Message> {
     let preview = Preview {
         pill: pill_look::Look::new(pill, look.dark),
         position: pill.position,
         desktop: look.desktop,
+        lines: look.desktop_lines,
     };
     Canvas::new(preview)
         .width(Length::Fill)
@@ -42,6 +52,7 @@ struct Preview {
     pill: pill_look::Look,
     position: PillPosition,
     desktop: Color,
+    lines: Color,
 }
 
 #[derive(Default)]
@@ -50,6 +61,9 @@ struct Animation {
     last_frame: Option<Instant>,
     /// The window is not the one in use, so nobody is looking.
     paused: bool,
+    /// The desktop and its page, which stay as they are while the pill
+    /// moves. Kept, so that each frame paints the pill and no more.
+    ground: Kept<(Color, Color)>,
 }
 
 impl<Message> canvas::Program<Message> for Preview {
@@ -98,22 +112,33 @@ impl<Message> canvas::Program<Message> for Preview {
         bounds: Rectangle,
         _cursor: mouse::Cursor,
     ) -> Vec<canvas::Geometry> {
-        let mut frame = Frame::new(renderer, bounds.size());
-        // The desktop is painted here too, with every frame. The renderer
-        // paints again only where the shapes of this frame and of the one
-        // before lie, so this is what wipes out a pill that was bigger or
-        // somewhere else.
-        let desktop = Path::rounded_rectangle(Point::ORIGIN, bounds.size(), ROW_RADIUS.into());
-        frame.fill(&desktop, self.desktop);
+        let ground = |frame: &mut Frame| {
+            let desktop = Path::rounded_rectangle(Point::ORIGIN, bounds.size(), ROW_RADIUS.into());
+            frame.fill(&desktop, self.desktop);
+            self.draw_page(frame, bounds);
+        };
+        let colours = (self.desktop, self.lines);
+        let ground = animation
+            .ground
+            .draw(renderer, bounds.size(), colours, ground);
 
+        // The renderer paints again where the shapes of this frame and of
+        // the one before lie: that takes away a pill that was bigger or
+        // somewhere else, and puts the desktop back there.
+        let mut frame = Frame::new(renderer, bounds.size());
         let pill = self.pill.size();
         let top = if self.position.is_top() {
             MARGIN
         } else {
             bounds.height - MARGIN - pill.height
         };
+        let left = match self.position.side() {
+            Side::Left => MARGIN,
+            Side::Centre => (bounds.width - pill.width) / 2.0,
+            Side::Right => bounds.width - MARGIN - pill.width,
+        };
         // On whole pixels of the window, or the pill would look soft.
-        let left = (bounds.x + (bounds.width - pill.width) / 2.0).round() - bounds.x;
+        let left = (bounds.x + left).round() - bounds.x;
         let top = (bounds.y + top).round() - bounds.y;
         frame.translate(Vector::new(left, top));
         let content = Content::Bars {
@@ -121,22 +146,60 @@ impl<Message> canvas::Program<Message> for Preview {
             live: true,
         };
         self.pill.draw(&mut frame, pill, content, Pointer::Away);
-        vec![frame.into_geometry()]
+        vec![ground, frame.into_geometry()]
+    }
+}
+
+impl Preview {
+    /// Lines of words of a few lengths, as text looks from far away.
+    fn draw_page(&self, frame: &mut Frame, bounds: Rectangle) {
+        let (left, right) = (MARGIN + 4.0, bounds.width - MARGIN - 4.0);
+        let lines = ((bounds.height - LINE_HEIGHT) / LINE_STEP) as usize;
+        let top = (bounds.height - (lines - 1) as f32 * LINE_STEP - LINE_HEIGHT) / 2.0;
+        // On whole pixels of the window, which keeps the words sharp.
+        let left = (bounds.x + left).round() - bounds.x;
+        let top = (bounds.y + top).round() - bounds.y;
+        // Goes on from line to line, so that no two lines are the same.
+        let mut word = 0;
+        let page = Path::new(|path| {
+            for line in 0..lines {
+                let y = top + line as f32 * LINE_STEP;
+                let mut x = left;
+                // The last line stops early, as last lines do.
+                let end = if line + 1 == lines {
+                    left + (right - left) * 0.4
+                } else {
+                    right
+                };
+                while x + WORDS[word % WORDS.len()] <= end {
+                    let width = WORDS[word % WORDS.len()];
+                    path.rounded_rectangle(
+                        Point::new(x, y),
+                        Size::new(width, LINE_HEIGHT),
+                        (LINE_HEIGHT / 2.0).into(),
+                    );
+                    x += width + WORD_GAP;
+                    word += 1;
+                }
+            }
+        });
+        frame.fill(&page, self.lines);
     }
 }
 
 /// A round sample of a colour of the pill, with a few bars in it. Auto shows
-/// both of its colours, half and half. It only draws: the button around it
-/// takes the click.
+/// both of its colours, half and half, and the user's own colour has all
+/// the hues around it. It only draws: the button around it takes the click.
+/// `pill` is the pill with that colour chosen.
 pub fn swatch<Message: 'static>(
     look: Look,
-    color: PillColor,
+    pill: Pill,
     chosen: bool,
     focused: bool,
 ) -> Element<'static, Message> {
     let swatch = Swatch {
         look,
-        color,
+        pill,
         chosen,
         focused,
     };
@@ -150,10 +213,13 @@ const SWATCH: Size = Size::new(38.0, 38.0);
 const DISC_RADIUS: f32 = 13.0;
 const SWATCH_BARS: [f32; 4] = [5.0, 10.0, 8.0, 4.0];
 
+/// How many pieces the ring of hues is drawn in.
+const HUES: u8 = 24;
+
 #[derive(Clone, Copy, PartialEq)]
 struct Swatch {
     look: Look,
-    color: PillColor,
+    pill: Pill,
     chosen: bool,
     focused: bool,
 }
@@ -181,11 +247,10 @@ impl Swatch {
     fn paint(&self, frame: &mut Frame, hovered: bool) {
         let centre = frame.center();
         // The left and the right half, which differ only for Auto.
-        let pill = Pill {
-            color: self.color,
-            ..Pill::default()
-        };
-        let halves = [Palette::of(&pill, false), Palette::of(&pill, true)];
+        let halves = [
+            Palette::of(&self.pill, false),
+            Palette::of(&self.pill, true),
+        ];
 
         for (palette, start) in halves.iter().zip([0.5 * PI, -0.5 * PI]) {
             let half = Path::new(|path| {
@@ -199,19 +264,35 @@ impl Swatch {
             });
             frame.fill(&half, palette.background);
         }
-        for (palette, start) in halves.iter().zip([0.5 * PI, -0.5 * PI]) {
+        let edge = |start: f32, turn: f32, width: f32, colour: Color| {
             let edge = Path::new(|path| {
                 path.arc(path::Arc {
                     center: centre,
                     radius: DISC_RADIUS,
                     start_angle: Radians(start),
-                    end_angle: Radians(start + PI),
+                    end_angle: Radians(start + turn),
                 });
             });
-            let stroke = Stroke::default()
-                .with_width(1.5)
-                .with_color(palette.outline);
-            frame.stroke(&edge, stroke);
+            (edge, Stroke::default().with_width(width).with_color(colour))
+        };
+        if self.pill.color == PillColor::Custom {
+            // All the hues around it: this one can be any colour.
+            let piece = 2.0 * PI / f32::from(HUES);
+            for index in 0..HUES {
+                let hue = Hsv {
+                    hue: f32::from(index) * 360.0 / f32::from(HUES),
+                    saturation: 0.75,
+                    value: 0.95,
+                };
+                // A little past its end, so that no gap shows between two.
+                let (edge, stroke) = edge(f32::from(index) * piece, piece * 1.2, 2.5, hue.color());
+                frame.stroke(&edge, stroke);
+            }
+        } else {
+            for (palette, start) in halves.iter().zip([0.5 * PI, -0.5 * PI]) {
+                let (edge, stroke) = edge(start, PI, 1.5, palette.outline);
+                frame.stroke(&edge, stroke);
+            }
         }
 
         let (width, step) = (2.0, 4.0);
@@ -222,7 +303,7 @@ impl Swatch {
                 Size::new(width, height),
                 (width / 2.0).into(),
             );
-            frame.fill(&bar, halves[index / 2].ink);
+            frame.fill(&bar, halves[index / 2].bars);
         }
 
         let ring = if self.focused {
