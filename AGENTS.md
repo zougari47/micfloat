@@ -1,54 +1,73 @@
 # MicFloat
 
-Speech-to-text desktop app for Linux: an overlay records the mic, sends the audio to Speechmatics, and copies the transcript to the clipboard. Tauri 2 (Rust) + React 19 + Tailwind 4, with Bun as the package manager.
+Dictation app for Linux: the user holds a key and speaks, and the text is pasted into the focused app. One Rust program: iced for the windows, sherpa-onnx for speech recognition on the computer, D-Bus portals for the key and for pasting. It needs Wayland with layer-shell for now; GNOME and X11 come next, Windows and Mac later.
 
 ## Commands
 
-- Run: `bun tauri dev` from the repo root. It starts Vite on the fixed port 1420, so a second instance fails until the first one stops.
-- Verify the frontend: `bun run build` (type-check plus bundle).
-- Verify Rust: `cargo check` inside `src-tauri/`.
-- These two checks are the whole safety net; the repo has no tests, linter or formatter.
-- Keep `src-tauri/target/`: a cold build compiles about 550 crates.
+- `cargo test` and `cargo build` are the whole safety net, together with running the program.
+- When `.cargo/limited.sh` exists, run every cargo command through it (`.cargo/limited.sh cargo test`), one build at a time, and a release build with `-j 1`. `.cargo/` holds per-machine build limits for a weak laptop and stays out of git.
+- Keep `target/`: a cold build compiles about 430 crates, and the build script of `sherpa-onnx-sys` downloads the speech library into `target/sherpa-onnx-prebuilt/`.
+- Format new code by hand, like the code around it. The tree was never run through rustfmt, so `cargo fmt` rewrites lines all over it.
 
-## Two windows
+## One program, several processes
 
-The app is two webviews, each with its own Vite entry:
+`src/main.rs` picks the role from the arguments. The roles start each other through `std::env::current_exe()`.
 
-| Window | Entry | Role |
-|---|---|---|
-| `main` | `index.html` → `src/main.tsx` → `src/app.tsx` | Launch / Setup / Settings tabs |
-| `overlay` | `overlay.html` → `src/overlay-main.tsx` → `src/overlay.tsx` | Record, transcribe, copy |
+| Arguments | Role |
+|---|---|
+| none | One dictation: pill, microphone, text, paste. A second launch finishes the first |
+| `settings [page]` | The Settings window |
+| `helper`, `helper status`, `helper stop` | The helper that waits in the background for the key and starts and finishes dictations |
+| `serve-clipboard` | Internal: owns the clipboard after the dictation has ended |
+| `paste`, `transcribe <wav> [threads]` | For testing without a microphone |
 
-A new window is registered in four places: its HTML entry, `build.rollupOptions.input` in `vite.config.ts`, `app.windows` in `src-tauri/tauri.conf.json`, and `windows` in `src-tauri/capabilities/default.json`.
+Each role stays single through a lock and a socket in `$XDG_RUNTIME_DIR` (`src/linux/instance.rs`).
 
-## Overlay lifecycle
+A helper whose program file was replaced can no longer start a dictation, because `current_exe()` then names a deleted file. `install.sh` therefore starts a running helper again after it replaces the program.
 
-All of the Rust side lives in `src-tauri/src/lib.rs`.
+## Layout
 
-- Both windows are created hidden at startup. `micfloat --overlay` shows only the overlay; otherwise only `main` is shown.
-- The frontend opens and closes the overlay through the `toggle_overlay` command. Opening emits `overlay-opened`, which is what restarts the mic, because the overlay webview stays mounted while hidden.
-- Closing hides the window, except under `--overlay`, where it exits the process. That one-shot mode is how users bind the app to a system hotkey.
+Every file starts with a `//!` comment that says what it is for.
 
-## Audio and transcription
+- `src/linux/` holds all platform code: the pill (layer-shell), the portals, the clipboard, autostart, the single-instance files, and the places of the user's files. The rest of `src/` stays free of platform code, so that another platform is a sibling of this folder.
+- `src/settings_window/`: one file per page in `pages/`. What a page knows and does lives next to it (`library.rs`, `key_form.rs`, `pill_form.rs`, `word_list.rs`) and is tested without a window.
+- `src/helper/`: the helper. `presses.rs` decides what a press means, with no clock and no process in it.
+- `src/online/`: Speechmatics. It runs only when the settings say online; the model on the computer and the online service never stand in for each other.
+- `vendor/softbuffer/`: a patched copy of the crate, wired in by `[patch.crates-io]`. `vendor/softbuffer/MICFLOAT.md` says why and when to delete it.
+- `assets/silero-vad/`: the voice detector, compiled into the program.
+- `packaging/linux/`: the desktop file. `install.sh` writes the full path of the program into its `Exec` lines.
 
-- The mic permission prompt is auto-accepted by a WebKitGTK handler in `lib.rs` that is compiled for Linux only. Other platforms have no equivalent yet.
-- `src/hooks/mic.ts` records raw samples with a `ScriptProcessorNode` and `encodeWAV` in `src/lib/utils.ts` turns them into a WAV file. This replaces `MediaRecorder` on purpose; keep it.
-- Transcription runs in the webview, in `src/lib/speechmatics.ts`, with the language fixed to `en`.
-- The API key is in the Tauri store `settings.json` under `api_key`. `src/components/settings.tsx` writes it and `src/overlay.tsx` reads it, each with its own copy of those two names.
+## The app id
 
-## Tauri plugins
+The desktop knows the app as `com.alpha.micfloat`. The portal accepts that name only when an installed desktop file is called `com.alpha.micfloat.desktop` and its `Exec` finds the program. The name is written in `src/linux/mod.rs` (`APP_ID`), `src/linux/autostart.rs`, the file name in `packaging/linux/`, `install.sh`, `uninstall.sh` and `.github/workflows/release.yml`: change all of them together.
 
-A plugin call from the frontend works only once its permission is listed in `src-tauri/capabilities/default.json`. Adding a plugin means the Rust crate, its `.plugin(...)` line in `lib.rs`, the JS package, and that permission.
+## The user's files
 
-## Frontend conventions
+| What | Where |
+|---|---|
+| Settings | `~/.config/micfloat/settings.toml` (`src/settings.rs`) |
+| Speechmatics key | `~/.config/micfloat/speechmatics-key`, readable by the user only |
+| Speech models | `~/.local/share/micfloat/models/<id>/`; a download grows in `<id>.part` (`src/download.rs`) |
+| Permission to paste | `~/.local/state/micfloat/paste-permission` |
+| Autostart of the helper | `~/.config/autostart/com.alpha.micfloat.helper.desktop`, written by the Settings window |
+| Locks, sockets, helper status | `$XDG_RUNTIME_DIR/micfloat*` |
 
-- Write TypeScript with double quotes and without semicolons, using named exports and lowercase file names.
-- Import across folders with the `@/` alias for `src/`.
-- Style with the theme tokens defined in `src/style.css` (`bg-background`, `text-muted-foreground`, `text-error`, ...). Tailwind 4 is configured in that CSS file; there is no `tailwind.config`.
-- Reuse the primitives in `src/components/ui/`.
+The XDG variables move these. `MICFLOAT_MODEL_DIR` names a model folder for tests, `MICFLOAT_SPEECHMATICS_URL` another address for the online service, and `MICFLOAT_TIMING=1` prints startup timings.
+
+## Trying it on screen
+
+Run the program for a test inside a nested compositor (`kwin_wayland --virtual`) on a private D-Bus session, with a throwaway `HOME`, XDG directories and `XDG_RUNTIME_DIR`. Then nothing appears on the user's desktop, and their settings, models and running helper stay as they are.
+
+Run `install.sh` and `uninstall.sh` for a test under `env -i` with a throwaway `HOME`. `MICFLOAT_BASE_URL` (a `file://` folder or `http://127.0.0.1`) stands in for the release page; it expects `latest/download/` and `download/v<version>/` below it.
 
 ## Releases
 
-Pushing a `v*` tag runs `.github/workflows/release.yml`, which builds and publishes the Linux bundles. The version number is repeated in `package.json`, `src-tauri/Cargo.toml` and `src-tauri/tauri.conf.json`; bump all three together.
+- The version is in `Cargo.toml`, and in the `micfloat` entry of `Cargo.lock`.
+- Pushing the tag `v<version>` runs `.github/workflows/release.yml`: it checks the tag against `Cargo.toml`, tests, builds on Ubuntu 22.04, tries `install.sh` on the archive, and publishes `micfloat-<version>-x86_64-linux.tar.gz` and `SHA256SUMS`.
+- These file names are in `env:` at the top of `release.yml` and at the top of `install.sh`. `MIN_GLIBC` in `install.sh` is the glibc of the runner that builds the release.
+- `.github/workflows/test.yml` runs `cargo test` on pull requests that change the code.
+- A new shared library that the program needs goes into four places: the README, `package_hint` in `install.sh`, the list of known libraries in `release.yml`, and the apt packages of both workflows.
 
-`src-tauri/.cargo/` holds per-machine build limits and stays out of git.
+## Writing
+
+Texts in the app, messages, comments and docs use short sentences in simple English, with British spelling (colour, licence). A message on stderr starts with `micfloat: `.
