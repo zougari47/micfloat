@@ -11,8 +11,8 @@
 #
 # The version is the one of Cargo.toml, such as 1.0.0 or 1.1.0-rc1.
 #
-# A package holds the program, the desktop file and the licence. It has no
-# scripts that run on the user's PC, and it holds no speech model.
+# A package holds the program, the desktop file, the licence, and the
+# licences of what is inside the program. It has no scripts that run on the user's PC, and it holds no speech model.
 
 set -eu
 # The folders in a package are made here: they must be open to every user.
@@ -25,6 +25,8 @@ PROGRAM="micfloat"
 APP_ID="com.alpha.micfloat"
 HOMEPAGE="https://github.com/zougari47/micfloat"
 MAINTAINER="Ahmed Zougari <zougari47@users.noreply.github.com>"
+# The licences of what is inside the program, at the top of the source.
+THIRD_PARTY="THIRD-PARTY-LICENSES.txt"
 # Where a package puts the program. The desktop file names this path.
 PACKAGED_BIN="/usr/bin/$PROGRAM"
 # The packages are for 64-bit Intel and AMD PCs, like the release archive.
@@ -153,6 +155,7 @@ build_deb() {
     # Debian keeps the licence of a package in this file.
     install -d -m 755 "$root/usr/share/doc/$PROGRAM"
     install -m 644 "$SRC_LICENCE" "$root/usr/share/doc/$PROGRAM/copyright"
+    install -m 644 "$SRC_THIRD_PARTY" "$root/usr/share/doc/$PROGRAM/$THIRD_PARTY"
 
     # The size is in KiB. Each further line of the description starts with
     # a space.
@@ -188,6 +191,7 @@ build_rpm() {
     # Fedora and openSUSE keep the licence of a package in this folder.
     install -d -m 755 "$root/usr/share/licenses/$PROGRAM"
     install -m 644 "$SRC_LICENCE" "$root/usr/share/licenses/$PROGRAM/LICENSE"
+    install -m 644 "$SRC_THIRD_PARTY" "$root/usr/share/licenses/$PROGRAM/$THIRD_PARTY"
 
     top="$WORK/rpmbuild"
     mkdir -p "$top/BUILD" "$top/BUILDROOT" "$top/RPMS" "$top/SOURCES" "$top/SPECS" "$top/SRPMS"
@@ -223,6 +227,7 @@ $PACKAGED_BIN
 /usr/share/applications/$APP_ID.desktop
 %dir /usr/share/licenses/$PROGRAM
 %license /usr/share/licenses/$PROGRAM/LICENSE
+%license /usr/share/licenses/$PROGRAM/$THIRD_PARTY
 EOF
 
     rpmbuild -bb --target "$RPM_ARCH" \
@@ -261,8 +266,10 @@ main() {
     here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
     SRC_DESKTOP="$here/$APP_ID.desktop"
     SRC_LICENCE="$here/../../LICENSE"
+    SRC_THIRD_PARTY="$here/../../$THIRD_PARTY"
     [ -f "$SRC_DESKTOP" ] || die "There is no desktop file at $SRC_DESKTOP."
     [ -f "$SRC_LICENCE" ] || die "There is no licence at $SRC_LICENCE."
+    [ -f "$SRC_THIRD_PARTY" ] || die "There is no list of licences at $SRC_THIRD_PARTY."
 
     for tool in dpkg-deb rpmbuild; do
         command -v "$tool" >/dev/null 2>&1 ||

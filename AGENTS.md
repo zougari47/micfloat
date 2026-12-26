@@ -103,12 +103,13 @@ Run `install.sh` and `uninstall.sh` for a test under `env -i` with a throwaway `
 - The glibc of the runner that builds the release is written as `MIN_GLIBC` in `install.sh` and in the dependencies of both packages.
 - `.github/workflows/test.yml` runs `cargo test` on pull requests that change the code.
 - A new shared library that the program needs goes into five places: the README, `package_hint` in `install.sh`, the list of known libraries in `release.yml`, the apt packages of both workflows, and the dependencies of both packages at the top of `packaging/linux/build-packages.sh`.
+- `THIRD-PARTY-LICENSES.txt` holds the licences of what is inside the program and goes into the archive and both packages. `python3 packaging/third-party-licences.py` writes it: run it after every change of `Cargo.lock`, or both workflows fail. The C++ libraries inside sherpa-onnx are listed by hand in that script: look at them again when sherpa-onnx gets a new version.
 
 ### The packages
 
 `sh packaging/linux/build-packages.sh <version> <program> <folder>` builds the .deb with `dpkg-deb` and the .rpm with `rpmbuild`. Only the release workflow runs it; `install.sh` stays the way that works on every Linux.
 
-- A package holds the program as `/usr/bin/micfloat`, the desktop file and the licence. It has no scripts: nothing of a package runs on the user's PC, and nothing looks into a home folder. `uninstall.sh` removes what a package leaves in a home folder.
+- A package holds the program as `/usr/bin/micfloat`, the desktop file, the licence and `THIRD-PARTY-LICENSES.txt`. It has no scripts: nothing of a package runs on the user's PC, and nothing looks into a home folder. `uninstall.sh` removes what a package leaves in a home folder.
 - The dependencies are written by hand at the top of the script. The .deb names packages. The .rpm names libraries, such as `libasound.so.2()(64bit)`, because Fedora and openSUSE call their packages differently. What only one kind of desktop loads is recommended, not needed.
 - The file that starts the helper at login names the program that opened the Settings window last, as that window writes it again (`watch` in `src/helper/remote.rs`). So it follows a user who changes from `install.sh` to a package or back. A copy from `install.sh` wins over a package in the app menu: both scripts say so when they see `/usr/bin/micfloat`.
 - Inside a package the version `1.1.0-rc1` is `1.1.0~rc1`, which dpkg and rpm put before `1.1.0`. The file names keep the hyphen: GitHub does not keep a tilde in the name of a release file.

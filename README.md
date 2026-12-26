@@ -273,4 +273,5 @@ file is needed.
 
 ## Licence
 
-[MIT](LICENSE)
+MicFloat is under the [MIT](LICENSE) licence. The licences of the libraries
+inside the program are in [THIRD-PARTY-LICENSES.txt](THIRD-PARTY-LICENSES.txt).
