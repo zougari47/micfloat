@@ -51,7 +51,9 @@ ask for one."
 # Needed: the program does not start, or opens no window, without these.
 # The release is built on Ubuntu 22.04, so it wants glibc 2.35 and the
 # libstdc++ of GCC 12 (GLIBCXX_3.4.30) or newer. libm is a part of glibc.
-# Ubuntu 24.04 and Debian 13 call the ALSA library libasound2t64.
+# Ubuntu 24.04 and Debian 13 call the ALSA library libasound2t64. That name
+# has to come first: on Ubuntu 24.04 apt takes liboss4-salsa-asound2 for
+# libasound2, and the program does not start with it.
 #
 # Recommended: loaded while the program runs, and only one kind of desktop
 # needs each: Wayland the first one, an X11 session the others.
@@ -60,7 +62,7 @@ ask for one."
 # Fedora and openSUSE give different names to their packages. rpmbuild is
 # not left to find them: it runs on Ubuntu here.
 # ---------------------------------------------------------------------------
-DEB_DEPENDS="libc6 (>= 2.35), libstdc++6 (>= 12), libgcc-s1, libasound2 | libasound2t64, libdbus-1-3, libxkbcommon0"
+DEB_DEPENDS="libc6 (>= 2.35), libstdc++6 (>= 12), libgcc-s1, libasound2t64 | libasound2, libdbus-1-3, libxkbcommon0"
 DEB_RECOMMENDS="libwayland-client0, libx11-6, libx11-xcb1, libxcb1, libxcursor1, libxi6, libxkbcommon-x11-0"
 
 RPM_REQUIRES="glibc >= 2.35
