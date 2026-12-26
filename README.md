@@ -1,99 +1,279 @@
-<p align="center">
-  <img src="src-tauri/icons/icon.png" alt="MicFloat Logo" width="128" height="128">
-</p>
+<img src="assets/logo/micfloat.svg" width="96" height="96" alt="The MicFloat logo: a microphone between an M and an F">
 
 # MicFloat
 
-MicFloat is a fast, lightweight, open-source Speech-to-Text desktop application built with Tauri, React, and TailwindCSS. It sits quietly in the background and pops up an overlay right when you need it, letting you dictate text anywhere on your computer and immediately copying it to your clipboard.
+Speak, and the words are typed where you were working.
 
-It uses the [Speechmatics API](https://www.speechmatics.com/) for incredibly fast and accurate transcriptions.
+MicFloat is a dictation app for Linux. Hold a key, speak, let go: a small pill
+on the screen shows that it listens, and the text is pasted into the app you
+are using. Your voice is turned into text on your own computer.
 
-## 🚀 Getting Started (For End Users)
+## Install
 
-You don't need to be a developer to use MicFloat. Just download, set your API key, and start talking!
+There are three ways. Take one of them, and stay with it.
 
-### 1. Download & Install
+### Any Linux: one line
 
-Currently, MicFloat is compiled and automatically released for **Linux**.
-
-- Head over to the [Releases page](../../releases).
-- Download either the `.deb` file (for Debian/Ubuntu-based systems) or the `.AppImage` (works on almost all Linux distributions).
-- Install or run the downloaded file.
-
-#### DEB (Ubuntu, Debian)
-
-```bash
-sudo apt install ./micfloat_0.1.0_amd64.deb
+```sh
+curl -fsSL https://raw.githubusercontent.com/zougari47/micfloat/main/install.sh | sh
 ```
 
-#### RPM (Fedora, RHEL, openSUSE)
+This installs MicFloat for you only, without `sudo`. The program goes to
+`~/.local/bin/micfloat` and MicFloat appears in the app menu. The script
+downloads the latest release, checks its SHA-256, and tells you in plain words
+if your PC or your desktop cannot run MicFloat yet.
 
-```bash
-sudo dnf install ./micfloat-0.1.0-1.x86_64.rpm
+- **A certain version:** put `-s -- 1.0.0` after `sh`.
+- **By hand:** download `micfloat-<version>-x86_64-linux.tar.gz` from the
+  [Releases page](https://github.com/zougari47/micfloat/releases), unpack it,
+  and run `sh install.sh` in its folder.
+- **Update:** run the install line again.
+
+### Debian and Ubuntu: the .deb
+
+Download `micfloat_<version>_amd64.deb` from the
+[Releases page](https://github.com/zougari47/micfloat/releases). Then, in the
+folder of the download:
+
+```sh
+sudo apt install ./micfloat_1.0.0_amd64.deb
 ```
 
-#### AppImage (any Linux)
+### Fedora and openSUSE: the .rpm
 
-```bash
-chmod +x micfloat_0.1.0_amd64.AppImage
-./micfloat_0.1.0_amd64.AppImage
+Download `micfloat-<version>-1.x86_64.rpm` from the
+[Releases page](https://github.com/zougari47/micfloat/releases). Then, in the
+folder of the download:
+
+```sh
+# Fedora
+sudo dnf install ./micfloat-1.0.0-1.x86_64.rpm
+# openSUSE
+sudo zypper install --allow-unsigned-rpm ./micfloat-1.0.0-1.x86_64.rpm
 ```
 
-### 2. Setup your API Key
+### What a package does
 
-Because MicFloat is a bring-your-own-key application, you need to provide an API key from Speechmatics.
+A package installs MicFloat for every user of the PC, as `/usr/bin/micfloat`,
+and brings the libraries that it needs. The packages are not signed:
+`SHA256SUMS` on the Releases page holds their checksums.
 
-1. Create a free account at [Speechmatics](https://portal.speechmatics.com/)(8 hours/month).
-2. Generate an API Key in your dashboard.
-3. Open the **MicFloat main application window**.
-4. Paste your API key into the Settings page and save it.
+- **Update:** there is no package repository yet. Download the new package
+  and install it the same way. Then log out and in again: until then the
+  helper that waits for your key is still the old version.
+- **Not two ways at once:** a MicFloat from the one line wins over a package
+  in the app menu, and gets none of its updates. Remove it first, as
+  [Uninstall](#uninstall) says.
 
-### 3. Usage & The Magic `--overlay` Flag
+## Uninstall
 
-You can open the overlay by clicking "Open Overlay" in the main window, speaking, and hitting `Enter`. The transcribed text will instantly be copied to your clipboard, and the overlay will hide itself.
+Take the line of the way that you installed it:
 
-**The real magic happens when you set up a global keyboard shortcut.**
+```sh
+# The one line
+curl -fsSL https://raw.githubusercontent.com/zougari47/micfloat/main/uninstall.sh | sh
+# The .deb
+sudo apt remove micfloat
+# The .rpm on Fedora
+sudo dnf remove micfloat
+# The .rpm on openSUSE
+sudo zypper remove micfloat
+```
 
-MicFloat supports a special command-line flag: `--overlay`. When you launch the app with this flag, it skips the main window and instantly pops up the recording overlay. When it's done copying the text to your clipboard, it cleanly shuts itself down.
+Your settings, your Speechmatics key and the speech models stay. To remove
+them too, put `-s -- --purge` after `sh` in the first line.
 
-**How to set this up on Linux (GNOME/KDE):**
+Removing a package takes the program away for every user and touches no home
+folder. Each user keeps the settings and models, and also the small file that
+starts the helper at login
+(`~/.config/autostart/com.alpha.micfloat.helper.desktop`). That file does no
+harm: the desktop finds no program to start. The first line above removes it
+too, also after a package. A helper that still runs ends when you log out; to
+end it at once, run `micfloat helper stop` before you remove the package.
 
-1. Open your system's **Keyboard Shortcuts** settings.
-2. Add a new Custom Shortcut.
-3. Name: `MicFloat Overlay` (or whatever you prefer).
-4. Command: `micfloat --overlay` (or the absolute path to your AppImage, like `/home/user/Downloads/micfloat.AppImage --overlay`).
-5. Shortcut: Pick a hotkey (e.g., `Super + m` or `Ctrl + Shift + M`).
+## Supported desktops
 
-Now, no matter what application you are in, you can press your hotkey, speak your text, press Enter, and hit `Ctrl+V` to paste the transcription perfectly!
+| Desktop | State |
+|---|---|
+| KDE Plasma 6 on Wayland | Tested |
+| Hyprland and other wlroots desktops (Sway, ...) | Should work, not tested. Hold-to-speak needs the GlobalShortcuts portal |
+| GNOME on Wayland | Should work, not tested. See [GNOME](#gnome) |
+| X11 sessions, with any desktop | Should work, tried only in a test display. See [X11 sessions](#x11-sessions) |
 
----
+MicFloat needs a 64-bit Intel or AMD PC (x86_64) and a system as new as Ubuntu
+22.04, Debian 12 or Fedora 36 (glibc 2.35).
 
-## 🛠️ Building from Source (For Developers)
+On a desktop without the GlobalShortcuts portal you can still dictate with a
+key: in the desktop's shortcut settings, give MicFloat's "Start dictation" a
+key, or add a shortcut that runs the command `micfloat` (with its full path,
+`~/.local/bin/micfloat` or `/usr/bin/micfloat` from a package, if the desktop
+asks for one). Press it to start, and again when you are done.
 
-Want to contribute, tinker, or build for another OS (like Windows or macOS)?
+### KDE Plasma
 
-### Prerequisites
+KDE asks once whether MicFloat may control the keyboard. MicFloat needs that to
+paste. Once you allow it, MicFloat presses the paste keys through KWin directly,
+so KDE does not show "Remote Control Started" at every dictation. This also
+means that taking the permission away in KDE's settings does not stop the
+pasting: turn off **Paste automatically** on MicFloat's General page instead.
 
-- [Rust](https://www.rust-lang.org/tools/install)
-- [Bun](https://bun.sh/)
-- System dependencies for Tauri (on Linux, you'll need `libwebkit2gtk-4.1-dev`, `build-essential`, etc. See [Tauri's Linux setup guide](https://tauri.app/v1/guides/getting-started/prerequisites#linux)).
+### GNOME
 
-### Installation
+GNOME's Wayland lacks the part that the pill is made with elsewhere
+(layer-shell), so on GNOME the pill and the clipboard go through XWayland,
+which GNOME runs for older apps. Pasting asks the desktop once, as on KDE.
 
-1. Clone the repository:
-   ```bash
-   git clone https://github.com/zougari47/micfloat.git
-   cd micfloat
-   ```
-2. Install frontend dependencies:
-   ```bash
-   bun install
-   ```
-3. Run the development server (with hot-reloading!):
-   ```bash
-   bun run tauri dev
-   ```
-4. Build the release binaries:
-   ```bash
-   bun run tauri build
-   ```
+- **Hold-to-speak** needs the GlobalShortcuts portal, which came with GNOME 48.
+  GNOME asks you to confirm the key, and may offer another one than Super+M,
+  which it uses itself.
+- **On an older GNOME** MicFloat's General page says that the desktop gives no
+  such key. Add a custom shortcut in Settings > Keyboard that runs the command
+  shown there: press it to start, and again when you are done.
+- With the pill colour Auto the pill is always the light one.
+
+Nobody has run MicFloat on GNOME yet. Please report what you see.
+
+### X11 sessions
+
+In an X11 session MicFloat does everything through X11 and asks for no
+permission: the pill is an X11 window, the paste keys are pressed with XTEST,
+and the helper takes the key from the display.
+
+- The pill lets the desktop show through only where a compositor runs (KWin,
+  Xfwm with compositing, picom, ...). Without one it is solid.
+- The key is Super+M. For another one, write a line such as
+  `key = "Ctrl+Alt+D"` or `key = "F9"` under `[shortcut]` in
+  `~/.config/micfloat/settings.toml`, then switch the shortcut off and on in
+  MicFloat's General page.
+- MicFloat's window takes its size from the text size of the desktop
+  (`Xft.dpi`). A desktop that sets none leaves it to a guess from the size of
+  the screen. If the window is too big or too small, put a line such as
+  `Xft.dpi: 96` into `~/.Xresources` and log in again.
+
+This was tried only inside a test X server, never on a real X11 desktop.
+
+## First steps
+
+1. Open **MicFloat** from the app menu.
+2. On the **Models** page, download a model. Moonshine base is the one to
+   start with.
+3. Click into any text field, hold **Meta+M** (the Super or Windows key with
+   M), speak, and let go. The text appears there.
+
+The first time, a Wayland desktop asks you to allow the key and the pasting. The
+other pages of MicFloat let you change the key, turn pasting off (the text is
+then only copied), fix words that it keeps writing wrong, and change the look
+of the pill.
+
+## Models
+
+| Model | Languages | Size | Licence | Made by |
+|---|---|---|---|---|
+| [Moonshine base](https://huggingface.co/csukuangfj2/sherpa-onnx-moonshine-base-en-quantized-2026-02-27) | English | 141 MB | MIT | Moonshine AI (Useful Sensors) |
+| [Moonshine tiny](https://huggingface.co/csukuangfj2/sherpa-onnx-moonshine-tiny-en-quantized-2026-02-27) | English | 44 MB | MIT | Moonshine AI (Useful Sensors) |
+| [Parakeet TDT 0.6B v2](https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8) | English | 661 MB | CC-BY-4.0 | NVIDIA |
+| [Parakeet TDT 0.6B v3](https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8) | 25 European languages | 672 MB | CC-BY-4.0 | NVIDIA |
+| [Whisper base](https://huggingface.co/csukuangfj/sherpa-onnx-whisper-base) | 99 languages | 161 MB | MIT | OpenAI |
+| [Whisper small](https://huggingface.co/csukuangfj/sherpa-onnx-whisper-small) | 99 languages | 375 MB | MIT | OpenAI |
+| [Whisper large v3 turbo](https://huggingface.co/csukuangfj/sherpa-onnx-whisper-turbo) | 99 languages | 1037 MB | MIT | OpenAI |
+| [Moonshine base Arabic](https://huggingface.co/csukuangfj2/sherpa-onnx-moonshine-base-ar-quantized-2026-02-27) | Arabic | 141 MB | Moonshine Community Licence | Moonshine AI (Useful Sensors) |
+
+Moonshine base is the one to start with: fast and light. Moonshine tiny is
+smaller and faster, for a weak PC, and makes more mistakes. Parakeet v2 is
+more accurate and needs more memory and time.
+
+For other languages: Parakeet v3 writes French, German, Spanish and 22 more
+European languages, and finds the language by itself. Whisper writes 99
+languages, Arabic and French among them. It is slower, and the small sizes
+make many mistakes outside the big languages; large v3 turbo is the most
+accurate and wants a strong PC. Whisper finds the language by itself too. If
+it gets yours wrong, choose it in the list on the card of the model.
+Moonshine base Arabic is fast and light, and writes Arabic only.
+
+The search box of the Models page finds a model by its name, its language
+(`arabic`, `fr`), its author, or a word such as `small` or `fast`.
+
+The list of models is built into MicFloat, so it is there without the
+internet. A model is downloaded from Hugging Face only when you press
+Download, in the form made for sherpa-onnx, and is kept in
+`~/.local/share/micfloat/models`. Every file is checked against the size and
+the SHA-256 that MicFloat knows for it.
+
+What the licences ask of you: MIT and CC-BY-4.0 let you use a model for
+anything; CC-BY-4.0 asks you to name NVIDIA when you pass the model on. The
+Moonshine Community Licence of the Arabic model is free of charge for
+personal use and for research. Who uses it for work has to register with
+Moonshine AI, and may not earn more than one million US dollars a year. Its
+text comes with the model, as the file `LICENSE`. Powered by Moonshine AI.
+
+## Offline by default
+
+MicFloat works without the internet. It goes online only when you ask:
+
+- to download a model, when you press Download;
+- to turn speech into text with [Speechmatics](https://www.speechmatics.com/),
+  if you choose **Online** on the Online page and add your own API key. Only
+  then is your voice sent to Speechmatics.
+
+## Build from source
+
+You need a recent stable [Rust](https://www.rust-lang.org/tools/install) (the
+releases are built with the newest one), a C compiler, `pkg-config`, and the
+development files of ALSA, D-Bus and xkbcommon. On Debian and Ubuntu:
+
+```sh
+sudo apt install build-essential pkg-config libasound2-dev libdbus-1-dev libxkbcommon-dev
+```
+
+```sh
+git clone https://github.com/zougari47/micfloat.git
+cd micfloat
+cargo test
+cargo build --release
+sh install.sh    # installs target/release/micfloat
+```
+
+The first build downloads the sherpa-onnx speech library from its GitHub
+releases. It becomes part of the program.
+
+## What it needs to run
+
+These shared libraries. Most desktops have all of them already, and the .deb
+and the .rpm ask the package manager for them.
+
+| Library | Debian and Ubuntu package |
+|---|---|
+| `libc.so.6`, `libm.so.6` (glibc 2.35 or newer) | `libc6` |
+| `libstdc++.so.6` (the one of GCC 12 or newer) | `libstdc++6` |
+| `libgcc_s.so.1` | `libgcc-s1` |
+| `libasound.so.2` | `libasound2` (`libasound2t64` on newer systems) |
+| `libdbus-1.so.3` | `libdbus-1-3` |
+| `libwayland-client.so.0` | `libwayland-client0` |
+| `libxkbcommon.so.0` | `libxkbcommon0` |
+
+And from the desktop:
+
+- On Wayland, the XDG desktop portal, with GlobalShortcuts for the key and
+  RemoteDesktop for pasting. Without the second one the text is copied, and
+  you paste it yourself.
+- On GNOME also XWayland, which GNOME installs and starts by default.
+- In an X11 session the pill, the clipboard and the keys need nothing more:
+  MicFloat speaks X11 itself. Its Settings window loads the X11 libraries
+  that every X11 desktop has: `libX11`, `libX11-xcb`, `libxcb`,
+  `libXcursor`, `libXi` and `libxkbcommon-x11` (on Debian and Ubuntu the
+  last one is the package `libxkbcommon-x11-0`). `libwayland-client` is not
+  needed there.
+
+The speech library and the voice detector are inside the program. No other
+file is needed.
+
+## Made with
+
+- [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) for speech recognition (Apache-2.0)
+- [Silero VAD](https://github.com/snakers4/silero-vad) for telling speech from noise (MIT)
+- [iced](https://iced.rs/) for the windows (MIT)
+
+## Licence
+
+MicFloat is under the [MIT](LICENSE) licence. The licences of the libraries
+inside the program are in [THIRD-PARTY-LICENSES.txt](THIRD-PARTY-LICENSES.txt).

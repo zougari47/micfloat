@@ -1,41 +1,322 @@
+# Builds and publishes a release when a version tag is pushed, such as v1.0.0.
 name: Release
+
 on:
   push:
     tags:
       - "v*"
+
+permissions:
+  # To create the release and upload its files.
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  # The names of the release files. A release holds
+  #   micfloat-<version>-x86_64-linux.tar.gz   (PROGRAM-<version>-TARGET)
+  #   micfloat_<version>_amd64.deb
+  #   micfloat-<version>-1.x86_64.rpm
+  #   SHA256SUMS                               (CHECKSUMS), which lists the three
+  # install.sh has the names of the archive and of SHA256SUMS at its top:
+  # change both together. packaging/linux/build-packages.sh names the two
+  # packages, and the first step asks it for the names.
+  PROGRAM: micfloat
+  APP_ID: com.alpha.micfloat
+  TARGET: x86_64-linux
+  CHECKSUMS: SHA256SUMS
+
 jobs:
   release:
-    permissions:
-      contents: write
+    name: Build and publish
+    # The oldest Ubuntu that GitHub offers. A program built here runs on every
+    # system with glibc 2.35 or newer; one built on a newer system would not
+    # start on an older one. install.sh checks for this version (MIN_GLIBC),
+    # and the two packages depend on it.
     runs-on: ubuntu-22.04
+    timeout-minutes: 90
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+      - name: Check out the code
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
 
-      - name: Install dependencies
+      - name: Check the tag against Cargo.toml and name the release files
+        id: names
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
+          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::The tag is $GITHUB_REF_NAME, but Cargo.toml says version $version: the tag has to be v$version."
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "archive=$PROGRAM-$version-$TARGET" >> "$GITHUB_OUTPUT"
+          # The names of the two packages, as deb=... and rpm=... A version
+          # that no package can have stops the run here, before the build.
+          packages=$(sh packaging/linux/build-packages.sh --names "$version")
+          echo "$packages"
+          echo "$packages" >> "$GITHUB_OUTPUT"
+
+      # The same packages as in test.yml.
+      - name: Install the libraries that the build needs
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config libasound2-dev libdbus-1-dev libxkbcommon-dev
 
-      - name: Setup Bun
-        uses: oven-sh/setup-bun@v1
+      # dpkg-deb is on the runner already. rpmbuild comes with the package rpm.
+      - name: Install the tool that builds the .rpm
+        run: sudo apt-get install -y rpm
 
-      - name: Setup Rust
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: x86_64-unknown-linux-gnu
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal --no-self-update
+          rustup default stable
 
-      - name: Install frontend dependencies
-        run: bun install
+      - name: Check the list of licences
+        run: python3 packaging/third-party-licences.py --check
 
-      - name: Build and release Tauri app
-        uses: tauri-apps/tauri-action@v0
+      # The build script of sherpa-onnx-sys downloads the speech library, as
+      # static libraries, from the releases of k2-fsa/sherpa-onnx on GitHub.
+      # They become part of the program: it needs no extra file to run.
+      - name: Run the tests
+        run: cargo test --locked
+
+      - name: Build the release program
+        run: cargo build --release --locked
+
+      - name: Strip the program
+        run: strip "target/release/$PROGRAM"
+
+      # The README lists the libraries that the program needs on the user's
+      # PC. A new one must not come in unseen.
+      - name: Check the shared libraries that the program needs
+        run: |
+          program="target/release/$PROGRAM"
+          ldd "$program"
+          echo "Newest glibc version asked for: $(objdump -T "$program" | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -n 1)"
+          known="ld-linux-x86-64.so.2 libasound.so.2 libc.so.6 libdbus-1.so.3 libdl.so.2 libgcc_s.so.1 libm.so.6 libpthread.so.0 libstdc++.so.6"
+          for library in $(readelf -d "$program" | sed -n 's/.*(NEEDED).*\[\(.*\)\].*/\1/p'); do
+            case " $known " in
+              *" $library "*) ;;
+              *)
+                echo "::error::The program needs $library, which the README and install.sh do not know about."
+                exit 1
+                ;;
+            esac
+          done
+
+      - name: Pack the archive
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          tagName: ${{ github.ref_name }}
-          releaseName: "Release ${{ github.ref_name }}"
-          releaseBody: "See the assets below to download this version."
-          releaseDraft: false
-          prerelease: false
-          args: --target x86_64-unknown-linux-gnu
+          ARCHIVE: ${{ steps.names.outputs.archive }}
+        run: |
+          mkdir -p "dist/$ARCHIVE"
+          cp "target/release/$PROGRAM" install.sh uninstall.sh LICENSE THIRD-PARTY-LICENSES.txt README.md \
+            "packaging/linux/$APP_ID.desktop" "dist/$ARCHIVE/"
+          cp assets/logo/micfloat.svg "dist/$ARCHIVE/$APP_ID.svg"
+          chmod 755 "dist/$ARCHIVE/$PROGRAM" "dist/$ARCHIVE/install.sh" "dist/$ARCHIVE/uninstall.sh"
+          tar -C dist --owner=0 --group=0 --numeric-owner -czf "dist/$ARCHIVE.tar.gz" "$ARCHIVE"
+          rm -r "dist/$ARCHIVE"
+
+      # The script knows what the packages hold and what they depend on.
+      - name: Build the .deb and the .rpm
+        env:
+          VERSION: ${{ steps.names.outputs.version }}
+        run: sh packaging/linux/build-packages.sh "$VERSION" "target/release/$PROGRAM" dist
+
+      # One line for each release file. install.sh looks for the line of the
+      # archive. This fails if a file does not have the name from the first step.
+      - name: Write the checksums of the release files
+        env:
+          ARCHIVE: ${{ steps.names.outputs.archive }}
+          DEB: ${{ steps.names.outputs.deb }}
+          RPM: ${{ steps.names.outputs.rpm }}
+        run: |
+          cd dist
+          sha256sum "$ARCHIVE.tar.gz" "$DEB" "$RPM" > "$CHECKSUMS"
+          cat "$CHECKSUMS"
+          ls -l
+
+      # Both ways of install.sh, with a throwaway home folder: from the
+      # unpacked archive, and the one-line way with the files above standing
+      # in for the release page. This fails if install.sh and this workflow
+      # do not agree on the file names.
+      - name: Try the installer on the archive
+        env:
+          ARCHIVE: ${{ steps.names.outputs.archive }}
+          VERSION: ${{ steps.names.outputs.version }}
+        run: |
+          try="$RUNNER_TEMP/try"
+          mkdir -p "$try/unpacked" "$try/pages/latest/download" "$try/pages/download/v$VERSION"
+          cp "dist/$ARCHIVE.tar.gz" "dist/$CHECKSUMS" "$try/pages/latest/download/"
+          cp "dist/$ARCHIVE.tar.gz" "dist/$CHECKSUMS" "$try/pages/download/v$VERSION/"
+          tar -C "$try/unpacked" -xzf "dist/$ARCHIVE.tar.gz"
+
+          installed() {
+            test -x "$1/.local/bin/$PROGRAM"
+            grep -qx "Exec=$1/.local/bin/$PROGRAM settings" "$1/.local/share/applications/$APP_ID.desktop"
+            test -f "$1/.local/share/icons/hicolor/scalable/apps/$APP_ID.svg"
+            # No helper runs here, so the answer is "not running", with exit code 1.
+            env -i HOME="$1" "$1/.local/bin/$PROGRAM" helper status || [ $? -eq 1 ]
+          }
+
+          echo "::group::From the unpacked archive"
+          env -i HOME="$try/home1" PATH="$PATH" sh "$try/unpacked/$ARCHIVE/install.sh"
+          installed "$try/home1"
+          env -i HOME="$try/home1" PATH="$PATH" sh "$try/unpacked/$ARCHIVE/uninstall.sh"
+          test ! -e "$try/home1/.local/bin/$PROGRAM"
+          echo "::endgroup::"
+
+          echo "::group::The one-line way, latest release"
+          env -i HOME="$try/home2" PATH="$PATH" MICFLOAT_BASE_URL="file://$try/pages" sh < install.sh
+          installed "$try/home2"
+          echo "::endgroup::"
+
+          echo "::group::The one-line way, this version"
+          env -i HOME="$try/home3" PATH="$PATH" MICFLOAT_BASE_URL="file://$try/pages" sh -s -- "v$VERSION" < install.sh
+          installed "$try/home3"
+          echo "::endgroup::"
+
+      # The .deb goes onto the runner, the oldest system that it is made for,
+      # with what it depends on, and comes off again.
+      - name: Check the .deb
+        env:
+          DEB: ${{ steps.names.outputs.deb }}
+          VERSION: ${{ steps.names.outputs.version }}
+        run: |
+          deb="dist/$DEB"
+          dpkg-deb --info "$deb"
+          dpkg-deb --contents "$deb"
+
+          files=$(dpkg-deb --contents "$deb" | awk '$1 !~ /^d/ { print $6 }' | LC_ALL=C sort | tr '\n' ' ')
+          expected="./usr/bin/$PROGRAM ./usr/share/applications/$APP_ID.desktop ./usr/share/doc/$PROGRAM/THIRD-PARTY-LICENSES.txt ./usr/share/doc/$PROGRAM/copyright ./usr/share/icons/hicolor/scalable/apps/$APP_ID.svg "
+          if [ "$files" != "$expected" ]; then
+            echo "::error::The .deb holds these files: $files. It should hold: $expected"
+            exit 1
+          fi
+          if dpkg-deb --contents "$deb" | grep -v " root/root "; then
+            echo "::error::The lines above are files of the .deb that do not belong to root."
+            exit 1
+          fi
+          # 1.1.0-rc1 has to come before 1.1.0. A release is its own version.
+          dpkg --compare-versions "$(dpkg-deb --field "$deb" Version)" le "${VERSION%%-*}"
+          # apt does not say when it cannot find a package that is only recommended.
+          for package in $(dpkg-deb --field "$deb" Recommends | tr ',' ' '); do
+            if ! apt-cache show "$package" > /dev/null; then
+              echo "::error::The .deb recommends $package, and there is no such package."
+              exit 1
+            fi
+          done
+
+          # The list of packages on the runner is from before the long build.
+          sudo apt-get update
+          sudo apt-get install -y "./$deb"
+          test -x "/usr/bin/$PROGRAM"
+          grep -qx "Exec=/usr/bin/$PROGRAM settings" "/usr/share/applications/$APP_ID.desktop"
+          grep -qx "Exec=/usr/bin/$PROGRAM" "/usr/share/applications/$APP_ID.desktop"
+          test -f "/usr/share/doc/$PROGRAM/copyright"
+          # No helper runs here, so the answer is "not running", with exit code 1.
+          env -i HOME="$RUNNER_TEMP/home-deb" "/usr/bin/$PROGRAM" helper status || [ $? -eq 1 ]
+
+          sudo apt-get remove -y "$PROGRAM"
+          test ! -e "/usr/bin/$PROGRAM"
+          test ! -e "/usr/share/applications/$APP_ID.desktop"
+
+      # rpm on Ubuntu can read a package, not install it. The next step
+      # installs it on Fedora and openSUSE.
+      - name: Check the .rpm
+        env:
+          RPM: ${{ steps.names.outputs.rpm }}
+        run: |
+          rpm="dist/$RPM"
+          rpm --query --package --info "$rpm"
+          rpm --query --package --list --verbose "$rpm"
+          echo "It needs:"
+          rpm --query --package --requires "$rpm"
+          echo "It recommends:"
+          rpm --query --package --recommends "$rpm"
+
+          files=$(rpm --query --package --list "$rpm" | LC_ALL=C sort | tr '\n' ' ')
+          expected="/usr/bin/$PROGRAM /usr/share/applications/$APP_ID.desktop /usr/share/icons/hicolor/scalable/apps/$APP_ID.svg /usr/share/licenses/$PROGRAM /usr/share/licenses/$PROGRAM/LICENSE /usr/share/licenses/$PROGRAM/THIRD-PARTY-LICENSES.txt "
+          if [ "$files" != "$expected" ]; then
+            echo "::error::The .rpm holds these files: $files. It should hold: $expected"
+            exit 1
+          fi
+          if rpm --query --package --queryformat '[%{FILEUSERNAME}:%{FILEGROUPNAME} %{FILENAMES}\n]' "$rpm" | grep -v "^root:root "; then
+            echo "::error::The lines above are files of the .rpm that do not belong to root."
+            exit 1
+          fi
+          test "$(rpm --query --package --queryformat '%{ARCH}' "$rpm")" = x86_64
+
+          # The script writes by hand what the .rpm needs. Every library that
+          # the program is linked to has to be there.
+          requires=$(rpm --query --package --requires "$rpm")
+          for library in $(readelf -d "target/release/$PROGRAM" | sed -n 's/.*(NEEDED).*\[\(.*\)\].*/\1/p'); do
+            case $library in
+              # Parts of glibc, which the .rpm asks for by its name.
+              ld-linux-x86-64.so.2 | libc.so.6 | libdl.so.2 | libm.so.6 | libpthread.so.0) continue ;;
+            esac
+            if ! printf '%s\n' "$requires" | grep -qF "$library("; then
+              echo "::error::The program needs $library, and the .rpm does not ask for it: see RPM_REQUIRES in packaging/linux/build-packages.sh."
+              exit 1
+            fi
+          done
+
+      # Each package on the systems that it is for and that the runner is not,
+      # in a container that has next to nothing. It is installed without what
+      # it only recommends: the program has to start with the rest.
+      - name: Try the packages on Debian, Ubuntu, Fedora and openSUSE
+        env:
+          DEB: ${{ steps.names.outputs.deb }}
+          RPM: ${{ steps.names.outputs.rpm }}
+        run: |
+          # try <image> <how to install> <how to remove>
+          try() {
+            echo "::group::$1"
+            docker run --rm --volume "$PWD/dist:/dist:ro" \
+              --env PROGRAM --env APP_ID --env INSTALL="$2" --env REMOVE="$3" \
+              "$1" sh -euc '
+                eval "$INSTALL"
+                test -x "/usr/bin/$PROGRAM"
+                test -f "/usr/share/applications/$APP_ID.desktop"
+                "/usr/bin/$PROGRAM" helper status || [ $? -eq 1 ]
+                eval "$REMOVE"
+                test ! -e "/usr/bin/$PROGRAM"
+              '
+            echo "::endgroup::"
+          }
+          apt="DEBIAN_FRONTEND=noninteractive apt-get"
+          zypper="zypper --non-interactive"
+
+          for image in debian:12 ubuntu:24.04; do
+            try "$image" \
+              "$apt update --quiet; $apt install --yes --no-install-recommends /dist/$DEB" \
+              "$apt remove --yes $PROGRAM"
+          done
+          try fedora:latest \
+            "dnf install --assumeyes --setopt=install_weak_deps=False /dist/$RPM" \
+            "dnf remove --assumeyes $PROGRAM"
+          try opensuse/tumbleweed \
+            "$zypper install --no-recommends --allow-unsigned-rpm /dist/$RPM" \
+            "$zypper remove $PROGRAM"
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ steps.names.outputs.version }}
+          ARCHIVE: ${{ steps.names.outputs.archive }}
+          DEB: ${{ steps.names.outputs.deb }}
+          RPM: ${{ steps.names.outputs.rpm }}
+        run: |
+          set -- "$GITHUB_REF_NAME" "dist/$ARCHIVE.tar.gz" "dist/$DEB" "dist/$RPM" "dist/$CHECKSUMS" \
+            --title "MicFloat $VERSION" --generate-notes --verify-tag
+          # A version such as 1.1.0-rc1 is a pre-release: the one-line install
+          # takes the latest release that is not one.
+          case $VERSION in
+            *-*) set -- "$@" --prerelease ;;
+          esac
+          gh release create "$@"
