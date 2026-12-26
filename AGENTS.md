@@ -58,11 +58,12 @@ Every file starts with a `//!` comment that says what it is for.
 |---|---|---|---|
 | Pill | layer-shell surface | X11 window through XWayland | X11 window |
 | Clipboard | data-control | X11 selections, which the desktop passes on | X11 selections |
-| Paste keys | RemoteDesktop portal | RemoteDesktop portal | XTEST |
+| Paste keys | RemoteDesktop portal; on KDE KWin itself once that is allowed | RemoteDesktop portal | XTEST |
 | Key of the helper | GlobalShortcuts portal | GlobalShortcuts portal (GNOME 48), else none | key grab; `key` under `[shortcut]` in the settings |
 | Normal windows | iced on Wayland | iced on Wayland | iced on X11 |
 
 - Only KDE Plasma 6 on Wayland is tested on a real desktop. The X11 column ran in a nested X server only, and GNOME was never run: treat a report from either as news.
+- KDE shows "Remote Control Started" at every session of the RemoteDesktop portal, and has no switch for one app. So on KDE `src/linux/kwin_keys.rs` presses the keys through the protocol `org_kde_kwin_fake_input`, which shows nothing. KWin does not ask the user, so the program goes there only when `paste-permission` holds a token, which means that the user has said yes in the portal's question: keep it so. KDE says that normal programs must not use this protocol and that it may change. Where it is missing, the portal does the work as before.
 - `MICFLOAT_DESKTOP=layer-shell|xwayland|x11` takes the place of looking, for tests.
 - The X11 code of `src/linux/x11/` speaks the protocol with `x11rb` and needs no X11 library. Its decisions are in types without a display (`Board` in `x11/clipboard_server.rs`, `next_news` and `Chord` in `x11/grab.rs`, the place maths in `x11/pill.rs`), which is where the tests are.
 - The display also tells of a changed keyboard (MappingNotify) after every paste and when a second keyboard is typed on. `x11/grab.rs` keeps the key through that; keep it so.

@@ -5,6 +5,10 @@
 //! token that gets the next session without asking, and each token works only
 //! once.
 //!
+//! On KDE the portal is only there to ask that question. Once the user has
+//! allowed it, `kwin_keys` presses the keys, without the message that KDE
+//! shows at every session of the portal.
+//!
 //! An X11 session has no need for it: there `x11::keys` presses the keys.
 
 use std::fs::{self, OpenOptions};
@@ -20,7 +24,9 @@ use dbus::channel::{BusType, Channel};
 use dbus::{Message, Path};
 
 use super::portal::{self, Answer, CALL_TIMEOUT, OBJECT, SERVICE};
-use super::{desktop, x11};
+use super::desktop::Desktop;
+use super::{desktop, kwin_keys, x11};
+use crate::timing;
 use wayland_client::globals::{GlobalListContents, registry_queue_init};
 use wayland_client::protocol::wl_registry::WlRegistry;
 use wayland_client::{Connection, Dispatch, Proxy, QueueHandle};
@@ -60,6 +66,7 @@ pub fn settle() {
 /// Permission to press keys. It ends when this is dropped.
 pub enum Keyboard {
     Portal(Portal),
+    KWin(kwin_keys::Keys),
     X11(x11::keys::Keys),
 }
 
@@ -67,8 +74,17 @@ impl Keyboard {
     /// Asks for the keyboard. With a portal, the first time, this waits
     /// until the user has answered the desktop's question.
     pub fn open() -> Result<Self, String> {
-        if desktop::current()?.keys_through_x11() {
+        let desktop = desktop::current()?;
+        if desktop.keys_through_x11() {
             return x11::keys::Keys::open().map(Self::X11);
+        }
+        // Without a remembered permission the portal asks the user first.
+        if desktop == Desktop::LayerShell
+            && is_allowed(load_token().as_deref())
+            && let Some(keys) = kwin_keys::Keys::open()
+        {
+            timing::mark("keys go through KWin");
+            return Ok(Self::KWin(keys));
         }
         Portal::open().map(Self::Portal)
     }
@@ -76,13 +92,38 @@ impl Keyboard {
     /// Presses the paste shortcut. Whatever happens, no key stays pressed.
     pub fn paste(&self) -> Result<(), String> {
         match self {
-            Self::Portal(portal) => portal.paste(),
+            Self::Portal(portal) => {
+                let _busy = busy();
+                press_paste_keys(|key, pressed| portal.key(key, pressed))
+            }
+            Self::KWin(keys) => {
+                let _busy = busy();
+                press_paste_keys(|key, pressed| keys.key(key, pressed))
+            }
             Self::X11(keys) => {
                 let _busy = busy();
                 keys.paste()
             }
         }
     }
+}
+
+/// Presses the paste keys and lets go of them again, in the other order.
+fn press_paste_keys(key: impl Fn(i32, bool) -> Result<(), String>) -> Result<(), String> {
+    let mut result = Ok(());
+    let mut pressed = Vec::new();
+    for code in PASTE_KEYS {
+        // Even a failed call may have pressed the key.
+        pressed.push(code);
+        result = key(code, true);
+        if result.is_err() {
+            break;
+        }
+    }
+    for code in pressed.into_iter().rev() {
+        result = result.and(key(code, false).or_else(|_| key(code, false)));
+    }
+    result
 }
 
 /// The keyboard that the portal gave.
@@ -126,24 +167,6 @@ impl Portal {
         Ok(Self { bus, session })
     }
 
-    fn paste(&self) -> Result<(), String> {
-        let _busy = busy();
-        let mut result = Ok(());
-        let mut pressed = Vec::new();
-        for key in PASTE_KEYS {
-            // Even a failed call may have pressed the key.
-            pressed.push(key);
-            result = self.key(key, true);
-            if result.is_err() {
-                break;
-            }
-        }
-        for key in pressed.into_iter().rev() {
-            result = result.and(self.key(key, false).or_else(|_| self.key(key, false)));
-        }
-        result
-    }
-
     fn key(&self, code: i32, pressed: bool) -> Result<(), String> {
         let call = portal_call("NotifyKeyboardKeycode")?
             .append3(&self.session, PropMap::new(), code)
@@ -183,6 +206,12 @@ fn token_file() -> Option<PathBuf> {
 
 fn load_token() -> Option<String> {
     fs::read_to_string(token_file()?).ok()
+}
+
+/// Whether the user has allowed the pasting, and wanted that remembered. The
+/// portal gave the token then.
+fn is_allowed(token: Option<&str>) -> bool {
+    token.is_some_and(|token| !token.trim().is_empty())
 }
 
 /// None means that the user did not want the permission to be remembered.
@@ -273,5 +302,57 @@ impl Dispatch<WlRegistry, GlobalListContents> for Modifiers {
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::RefCell;
+
+    /// What was pressed (true) and released, with a keyboard that fails at
+    /// the calls whose numbers are in `failing`.
+    fn press(failing: &[usize]) -> (Vec<(i32, bool)>, Result<(), String>) {
+        let calls = RefCell::new(Vec::new());
+        let result = press_paste_keys(|code, pressed| {
+            let mut calls = calls.borrow_mut();
+            calls.push((code, pressed));
+            if failing.contains(&calls.len()) {
+                return Err("no".into());
+            }
+            Ok(())
+        });
+        (calls.into_inner(), result)
+    }
+
+    #[test]
+    fn shift_is_down_while_insert_is_pressed() {
+        let (calls, result) = press(&[]);
+        assert_eq!(calls, [(42, true), (110, true), (110, false), (42, false)]);
+        assert!(result.is_ok());
+    }
+
+    #[test]
+    fn no_key_stays_down_after_a_failure() {
+        let (calls, result) = press(&[2]);
+        assert_eq!(calls, [(42, true), (110, true), (110, false), (42, false)]);
+        assert!(result.is_err());
+
+        let (calls, result) = press(&[1]);
+        assert_eq!(calls, [(42, true), (42, false)]);
+        assert!(result.is_err());
+
+        // A release that fails is tried once more.
+        let (calls, result) = press(&[3]);
+        assert_eq!(calls, [(42, true), (110, true), (110, false), (110, false), (42, false)]);
+        assert!(result.is_ok());
+    }
+
+    #[test]
+    fn only_a_remembered_permission_goes_past_the_portal() {
+        assert!(!is_allowed(None));
+        assert!(!is_allowed(Some("")));
+        assert!(!is_allowed(Some("\n")));
+        assert!(is_allowed(Some("a-token")));
     }
 }

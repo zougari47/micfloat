@@ -13,6 +13,7 @@ pub mod instance;
 pub mod key;
 pub mod key_file;
 pub mod keyboard;
+mod kwin_keys;
 pub mod pill;
 pub mod portal;
 pub mod shortcuts;

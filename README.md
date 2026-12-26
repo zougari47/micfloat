@@ -107,6 +107,14 @@ key, or add a shortcut that runs the command `micfloat` (with its full path,
 `~/.local/bin/micfloat` or `/usr/bin/micfloat` from a package, if the desktop
 asks for one). Press it to start, and again when you are done.
 
+### KDE Plasma
+
+KDE asks once whether MicFloat may control the keyboard. MicFloat needs that to
+paste. Once you allow it, MicFloat presses the paste keys through KWin directly,
+so KDE does not show "Remote Control Started" at every dictation. This also
+means that taking the permission away in KDE's settings does not stop the
+pasting: turn off **Paste automatically** on MicFloat's General page instead.
+
 ### GNOME
 
 GNOME's Wayland lacks the part that the pill is made with elsewhere
