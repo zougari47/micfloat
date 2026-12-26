@@ -36,6 +36,7 @@ Every file starts with a `//!` comment that says what it is for.
 - `src/helper/`: the helper. `presses.rs` decides what a press means, with no clock and no process in it.
 - `src/online/`: Speechmatics. It runs only when the settings say online; the model on the computer and the online service never stand in for each other.
 - `vendor/softbuffer/` and `vendor/fontdb/`: patched copies of two crates, wired in by `[patch.crates-io]`. The `MICFLOAT.md` in each says why and when to delete it. The pill loads one font through `src/linux/fonts.rs`, not every font of the computer; the Settings window loads them all.
+- `assets/logo/micfloat.svg`: the logo, and the icon of the app. `src/settings_window/logo.rs` draws the two paths of this file in the colours of the window, so they may only use the commands M, L, C and Z, with absolute places. It is installed as `com.alpha.micfloat.svg`, the name that the desktop files ask for.
 - `assets/silero-vad/`: the voice detector, compiled into the program.
 - `packaging/linux/`: the desktop file, and `build-packages.sh`, which builds the .deb and the .rpm from a built program. `install.sh` and that script write the full path of the program into the `Exec` lines of the desktop file.
 
@@ -109,7 +110,7 @@ Run `install.sh` and `uninstall.sh` for a test under `env -i` with a throwaway `
 
 `sh packaging/linux/build-packages.sh <version> <program> <folder>` builds the .deb with `dpkg-deb` and the .rpm with `rpmbuild`. Only the release workflow runs it; `install.sh` stays the way that works on every Linux.
 
-- A package holds the program as `/usr/bin/micfloat`, the desktop file, the licence and `THIRD-PARTY-LICENSES.txt`. It has no scripts: nothing of a package runs on the user's PC, and nothing looks into a home folder. `uninstall.sh` removes what a package leaves in a home folder.
+- A package holds the program as `/usr/bin/micfloat`, the desktop file, the icon, the licence and `THIRD-PARTY-LICENSES.txt`. It has no scripts: nothing of a package runs on the user's PC, and nothing looks into a home folder. `uninstall.sh` removes what a package leaves in a home folder.
 - The dependencies are written by hand at the top of the script. The .deb names packages. The .rpm names libraries, such as `libasound.so.2()(64bit)`, because Fedora and openSUSE call their packages differently. What only one kind of desktop loads is recommended, not needed.
 - The file that starts the helper at login names the program that opened the Settings window last, as that window writes it again (`watch` in `src/helper/remote.rs`). So it follows a user who changes from `install.sh` to a package or back. A copy from `install.sh` wins over a package in the app menu: both scripts say so when they see `/usr/bin/micfloat`.
 - Inside a package the version `1.1.0-rc1` is `1.1.0~rc1`, which dpkg and rpm put before `1.1.0`. The file names keep the hyphen: GitHub does not keep a tilde in the name of a release file.

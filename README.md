@@ -1,3 +1,5 @@
+<img src="assets/logo/micfloat.svg" width="96" height="96" alt="The MicFloat logo: a microphone between an M and an F">
+
 # MicFloat
 
 Speak, and the words are typed where you were working.

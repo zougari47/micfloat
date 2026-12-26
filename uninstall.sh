@@ -127,6 +127,7 @@ main() {
 
     remove_file "$BIN"
     remove_file "$APPS_DIR/$APP_ID.desktop"
+    remove_file "$DATA_HOME/icons/hicolor/scalable/apps/$APP_ID.svg"
     remove_file "$CONFIG_HOME/autostart/$APP_ID.helper.desktop"
     if [ "$REMOVED" = 1 ]; then
         refresh_menu

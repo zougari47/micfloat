@@ -7,7 +7,7 @@ Comment=Speak, and paste the words into the app you are using
 # install.sh and build-packages.sh write the full path of the program into
 # both Exec lines.
 Exec=micfloat settings
-Icon=audio-input-microphone
+Icon=com.alpha.micfloat
 Terminal=false
 StartupNotify=false
 Categories=Utility;Accessibility;
@@ -17,5 +17,5 @@ Actions=dictate;
 # Bind a key to this one to dictate from anywhere.
 [Desktop Action dictate]
 Name=Start dictation
-Icon=audio-input-microphone
+Icon=com.alpha.micfloat
 Exec=micfloat

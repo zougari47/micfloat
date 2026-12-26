@@ -474,52 +474,6 @@ pub fn progress(look: Look, done: f32) -> Part {
         .into()
 }
 
-/// The pill with its bars, small, as the sign of the app.
-pub fn mark(look: Look) -> Part {
-    Canvas::new(Mark(look))
-        .width(MARK.width)
-        .height(MARK.height)
-        .into()
-}
-
-const MARK: Size = Size::new(34.0, 20.0);
-const MARK_BARS: [f32; 5] = [4.0, 8.0, 11.0, 6.0, 3.0];
-
-struct Mark(Look);
-
-impl canvas::Program<Message> for Mark {
-    type State = Kept<Look>;
-
-    fn draw(
-        &self,
-        kept: &Self::State,
-        renderer: &Renderer,
-        _theme: &Theme,
-        bounds: Rectangle,
-        _cursor: mouse::Cursor,
-    ) -> Vec<canvas::Geometry> {
-        let paint = |frame: &mut Frame| self.paint(frame);
-        vec![kept.draw(renderer, bounds.size(), self.0, paint)]
-    }
-}
-
-impl Mark {
-    fn paint(&self, frame: &mut Frame) {
-        let pill = Path::rounded_rectangle(Point::ORIGIN, MARK, (MARK.height / 2.0).into());
-        frame.fill(&pill, self.0.ink);
-        let (width, step) = (2.0, 4.0);
-        let left = (MARK.width - (4.0 * step + width)) / 2.0;
-        for (index, height) in MARK_BARS.into_iter().enumerate() {
-            let bar = Path::rounded_rectangle(
-                Point::new(left + index as f32 * step, (MARK.height - height) / 2.0),
-                Size::new(width, height),
-                (width / 2.0).into(),
-            );
-            frame.fill(&bar, self.0.window);
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::keys_of;

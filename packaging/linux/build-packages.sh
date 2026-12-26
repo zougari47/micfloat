@@ -11,8 +11,8 @@
 #
 # The version is the one of Cargo.toml, such as 1.0.0 or 1.1.0-rc1.
 #
-# A package holds the program, the desktop file, the licence, and the
-# licences of what is inside the program. It has no scripts that run on the user's PC, and it holds no speech model.
+# A package holds the program, the desktop file, the icon, the licence, and
+# the licences of what is inside the program. It has no scripts that run on the user's PC, and it holds no speech model.
 
 set -eu
 # The folders in a package are made here: they must be open to every user.
@@ -29,6 +29,8 @@ MAINTAINER="Ahmed Zougari <zougari47@users.noreply.github.com>"
 THIRD_PARTY="THIRD-PARTY-LICENSES.txt"
 # Where a package puts the program. The desktop file names this path.
 PACKAGED_BIN="/usr/bin/$PROGRAM"
+# Where every desktop looks for the icons of apps.
+ICONS_DIR="/usr/share/icons/hicolor/scalable/apps"
 # The packages are for 64-bit Intel and AMD PCs, like the release archive.
 DEB_ARCH="amd64"
 RPM_ARCH="x86_64"
@@ -131,6 +133,8 @@ cleanup() {
 stage_files() {
     install -d -m 755 "$1/usr/bin" "$1/usr/share/applications"
     install -m 755 "$SRC_PROGRAM" "$1$PACKAGED_BIN"
+    install -d -m 755 "$1$ICONS_DIR"
+    install -m 644 "$SRC_ICON" "$1$ICONS_DIR/$APP_ID.svg"
 
     # The desktop portal ignores the desktop file unless it finds the
     # program, so both Exec lines get its full path, as in install.sh.
@@ -225,6 +229,7 @@ cp -a "%{staged}/." "%{buildroot}/"
 %defattr(-,root,root,-)
 $PACKAGED_BIN
 /usr/share/applications/$APP_ID.desktop
+$ICONS_DIR/$APP_ID.svg
 %dir /usr/share/licenses/$PROGRAM
 %license /usr/share/licenses/$PROGRAM/LICENSE
 %license /usr/share/licenses/$PROGRAM/$THIRD_PARTY
@@ -265,9 +270,11 @@ main() {
     # The other files lie next to this script and at the top of the source.
     here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
     SRC_DESKTOP="$here/$APP_ID.desktop"
+    SRC_ICON="$here/../../assets/logo/micfloat.svg"
     SRC_LICENCE="$here/../../LICENSE"
     SRC_THIRD_PARTY="$here/../../$THIRD_PARTY"
     [ -f "$SRC_DESKTOP" ] || die "There is no desktop file at $SRC_DESKTOP."
+    [ -f "$SRC_ICON" ] || die "There is no icon at $SRC_ICON."
     [ -f "$SRC_LICENCE" ] || die "There is no licence at $SRC_LICENCE."
     [ -f "$SRC_THIRD_PARTY" ] || die "There is no list of licences at $SRC_THIRD_PARTY."
 

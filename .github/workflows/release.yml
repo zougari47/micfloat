@@ -116,6 +116,7 @@ jobs:
           mkdir -p "dist/$ARCHIVE"
           cp "target/release/$PROGRAM" install.sh uninstall.sh LICENSE THIRD-PARTY-LICENSES.txt README.md \
             "packaging/linux/$APP_ID.desktop" "dist/$ARCHIVE/"
+          cp assets/logo/micfloat.svg "dist/$ARCHIVE/$APP_ID.svg"
           chmod 755 "dist/$ARCHIVE/$PROGRAM" "dist/$ARCHIVE/install.sh" "dist/$ARCHIVE/uninstall.sh"
           tar -C dist --owner=0 --group=0 --numeric-owner -czf "dist/$ARCHIVE.tar.gz" "$ARCHIVE"
           rm -r "dist/$ARCHIVE"
@@ -157,6 +158,7 @@ jobs:
           installed() {
             test -x "$1/.local/bin/$PROGRAM"
             grep -qx "Exec=$1/.local/bin/$PROGRAM settings" "$1/.local/share/applications/$APP_ID.desktop"
+            test -f "$1/.local/share/icons/hicolor/scalable/apps/$APP_ID.svg"
             # No helper runs here, so the answer is "not running", with exit code 1.
             env -i HOME="$1" "$1/.local/bin/$PROGRAM" helper status || [ $? -eq 1 ]
           }
@@ -190,7 +192,7 @@ jobs:
           dpkg-deb --contents "$deb"
 
           files=$(dpkg-deb --contents "$deb" | awk '$1 !~ /^d/ { print $6 }' | LC_ALL=C sort | tr '\n' ' ')
-          expected="./usr/bin/$PROGRAM ./usr/share/applications/$APP_ID.desktop ./usr/share/doc/$PROGRAM/THIRD-PARTY-LICENSES.txt ./usr/share/doc/$PROGRAM/copyright "
+          expected="./usr/bin/$PROGRAM ./usr/share/applications/$APP_ID.desktop ./usr/share/doc/$PROGRAM/THIRD-PARTY-LICENSES.txt ./usr/share/doc/$PROGRAM/copyright ./usr/share/icons/hicolor/scalable/apps/$APP_ID.svg "
           if [ "$files" != "$expected" ]; then
             echo "::error::The .deb holds these files: $files. It should hold: $expected"
             exit 1
@@ -238,7 +240,7 @@ jobs:
           rpm --query --package --recommends "$rpm"
 
           files=$(rpm --query --package --list "$rpm" | LC_ALL=C sort | tr '\n' ' ')
-          expected="/usr/bin/$PROGRAM /usr/share/applications/$APP_ID.desktop /usr/share/licenses/$PROGRAM /usr/share/licenses/$PROGRAM/LICENSE /usr/share/licenses/$PROGRAM/THIRD-PARTY-LICENSES.txt "
+          expected="/usr/bin/$PROGRAM /usr/share/applications/$APP_ID.desktop /usr/share/icons/hicolor/scalable/apps/$APP_ID.svg /usr/share/licenses/$PROGRAM /usr/share/licenses/$PROGRAM/LICENSE /usr/share/licenses/$PROGRAM/THIRD-PARTY-LICENSES.txt "
           if [ "$files" != "$expected" ]; then
             echo "::error::The .rpm holds these files: $files. It should hold: $expected"
             exit 1

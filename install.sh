@@ -234,6 +234,8 @@ set_paths() {
     DATA_HOME=$(xdg_dir "${XDG_DATA_HOME:-}" "$HOME/.local/share")
     APPS_DIR="$DATA_HOME/applications"
     DESKTOP_FILE="$APPS_DIR/$APP_ID.desktop"
+    ICONS_DIR="$DATA_HOME/icons/hicolor/scalable/apps"
+    ICON_FILE="$ICONS_DIR/$APP_ID.svg"
 }
 
 # ---------------------------------------------------------------------------
@@ -242,10 +244,12 @@ set_paths() {
 WORK=""
 NEW_BIN=""
 NEW_DESKTOP=""
+NEW_ICON=""
 cleanup() {
     [ -z "$WORK" ] || rm -rf "$WORK"
     [ -z "$NEW_BIN" ] || rm -f "$NEW_BIN"
     [ -z "$NEW_DESKTOP" ] || rm -f "$NEW_DESKTOP"
+    [ -z "$NEW_ICON" ] || rm -f "$NEW_ICON"
 }
 
 # The folder of this script, or nothing when the script is read from a pipe.
@@ -332,16 +336,16 @@ download_release() {
     mkdir "$WORK/unpacked"
     tar -xzf "$WORK/$archive" -C "$WORK/unpacked" || die "Could not unpack the download."
     SRC_DIR="$WORK/unpacked/${archive%.tar.gz}"
-    if [ ! -f "$SRC_DIR/$PROGRAM" ] || [ ! -f "$SRC_DIR/$APP_ID.desktop" ]; then
+    if [ ! -f "$SRC_DIR/$PROGRAM" ] || [ ! -f "$SRC_DIR/$APP_ID.desktop" ] || [ ! -f "$SRC_DIR/$APP_ID.svg" ]; then
         die "The download does not hold what it should. Nothing was installed."
     fi
 }
 
-# Sets SRC_PROGRAM and SRC_DESKTOP: the files next to this script, or a
+# Sets SRC_PROGRAM, SRC_DESKTOP and SRC_ICON: the files next to this script, or a
 # download.
 find_files() {
     here=$(script_dir)
-    if [ -n "$here" ] && [ -f "$here/$PROGRAM" ] && [ -f "$here/$APP_ID.desktop" ]; then
+    if [ -n "$here" ] && [ -f "$here/$PROGRAM" ] && [ -f "$here/$APP_ID.desktop" ] && [ -f "$here/$APP_ID.svg" ]; then
         # An unpacked release archive.
         [ -z "$VERSION" ] || warn "Installing the files next to this script. The version you asked for ($VERSION) is not used."
         VERSION=""
@@ -355,6 +359,7 @@ find_files() {
         say "Installing the files next to this script."
         SRC_PROGRAM="$here/$PROGRAM"
         SRC_DESKTOP="$here/$APP_ID.desktop"
+        SRC_ICON="$here/$APP_ID.svg"
     elif [ -n "$here" ] && [ -f "$here/Cargo.toml" ] && [ -f "$here/packaging/linux/$APP_ID.desktop" ]; then
         # The source folder: the program that was built here.
         [ -f "$here/target/release/$PROGRAM" ] ||
@@ -363,11 +368,13 @@ find_files() {
         say "Installing the program built in this folder (target/release/$PROGRAM)."
         SRC_PROGRAM="$here/target/release/$PROGRAM"
         SRC_DESKTOP="$here/packaging/linux/$APP_ID.desktop"
+        SRC_ICON="$here/assets/logo/micfloat.svg"
     else
         check_glibc
         download_release
         SRC_PROGRAM="$SRC_DIR/$PROGRAM"
         SRC_DESKTOP="$SRC_DIR/$APP_ID.desktop"
+        SRC_ICON="$SRC_DIR/$APP_ID.svg"
     fi
 }
 
@@ -432,6 +439,17 @@ exec_word() {
             ;;
         *) printf '%s' "$1" ;;
     esac
+}
+
+# The logo. The desktop file asks for it by the name of the app.
+install_icon() {
+    mkdir -p "$ICONS_DIR"
+    NEW_ICON="$ICONS_DIR/.$APP_ID.new.$$"
+    cp "$SRC_ICON" "$NEW_ICON"
+    chmod 644 "$NEW_ICON"
+    mv -f "$NEW_ICON" "$ICON_FILE"
+    NEW_ICON=""
+    say "Installed: $ICON_FILE"
 }
 
 # The desktop file with the full path of the program in both Exec lines. The
@@ -539,6 +557,7 @@ main() {
     find_files
     check_libraries "$SRC_PROGRAM"
     install_program
+    install_icon
     install_desktop_file
     refresh_menu
     check_path

@@ -4,6 +4,7 @@
 mod color_picker;
 mod key_form;
 mod library;
+mod logo;
 mod look;
 mod model_list;
 mod pages;
@@ -571,7 +572,7 @@ impl State {
             );
         }
         let title = row![
-            widgets::mark(look),
+            logo::logo(look),
             text("MicFloat").size(15).font(look.semibold())
         ]
         .spacing(10)

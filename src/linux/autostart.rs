@@ -58,7 +58,7 @@ fn entry(program: &Path) -> Option<String> {
          Name=MicFloat helper\n\
          Comment=Waits for the key that starts a dictation\n\
          Exec={program} helper\n\
-         Icon=audio-input-microphone\n\
+         Icon=com.alpha.micfloat\n\
          Terminal=false\n\
          StartupNotify=false\n\
          NoDisplay=true\n"
