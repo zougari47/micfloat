@@ -1,7 +1,5 @@
 //! Everything that only works on Windows: the sibling of the folder `linux`. It
 //! offers the same names to the code outside it.
-//!
-//! `pill` is only a placeholder so far.
 
 pub mod autostart;
 pub mod clipboard;
