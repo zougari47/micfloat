@@ -432,6 +432,7 @@ mod tests {
 
     const SHORT: Duration = Duration::from_millis(50);
     const LONG: Duration = Duration::from_secs(20);
+    const NOTHING: [u32; 0] = [];
 
     fn names() -> Names {
         Names {
@@ -455,14 +456,14 @@ mod tests {
         assert_eq!(save(&[17, 8, 2]), [17]);
         // Files, a format with a name, and an object.
         assert_eq!(save(&[0xc005, 15, 0xc123, 0xc006]), [15, 0xc123]);
-        assert_eq!(save(&[0x80, 0x82, 0x200, 0x2ff, 0x300, 0x3ff, 3, 14]), []);
+        assert_eq!(save(&[0x80, 0x82, 0x200, 0x2ff, 0x300, 0x3ff, 3, 14]), NOTHING);
     }
 
     #[test]
     fn a_secret_is_not_saved() {
-        assert_eq!(formats_to_save(&[13, 0xc001], &names(), false), []);
-        assert_eq!(formats_to_save(&[13, 0xc004], &names(), false), []);
-        assert_eq!(formats_to_save(&[13, 0xc002], &names(), true), []);
+        assert_eq!(formats_to_save(&[13, 0xc001], &names(), false), NOTHING);
+        assert_eq!(formats_to_save(&[13, 0xc004], &names(), false), NOTHING);
+        assert_eq!(formats_to_save(&[13, 0xc002], &names(), true), NOTHING);
         // One that may be in the history is none.
         assert_eq!(formats_to_save(&[13, 0xc002], &names(), false), [13, 0xc002]);
     }
