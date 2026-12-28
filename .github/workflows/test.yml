@@ -134,3 +134,9 @@ jobs:
           answer="$(target/debug/micfloat.exe helper status)" || [ $? -eq 1 ]
           echo "$answer"
           [[ "$answer" == "not running"* ]]
+
+      # A test asks Windows about the manifest of the tests, which build.rs puts
+      # in the same way.
+      - name: Look for the manifest in the program
+        shell: bash
+        run: grep -qa 'PerMonitorV2, PerMonitor' target/debug/micfloat.exe

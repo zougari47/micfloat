@@ -336,6 +336,25 @@ mod tests {
         assert!(std::ptr::eq(program, super::program().unwrap()));
     }
 
+    /// The tests have the same manifest as the program.
+    #[test]
+    fn windows_has_read_the_manifest() {
+        use windows_sys::Win32::Globalization::GetACP;
+        use windows_sys::Win32::UI::HiDpi::{
+            AreDpiAwarenessContextsEqual, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
+            GetThreadDpiAwarenessContext,
+        };
+        const UTF_8: u32 = 65001;
+        // SAFETY: the calls take nothing, or a value of Windows.
+        let (page, sharp) = unsafe {
+            let context = GetThreadDpiAwarenessContext();
+            let wanted = DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2;
+            (GetACP(), AreDpiAwarenessContextsEqual(context, wanted))
+        };
+        assert_eq!(page, UTF_8);
+        assert_ne!(sharp, 0);
+    }
+
     #[test]
     fn free_space_is_known_where_there_is_a_disk() {
         assert!(free_space(&std::env::temp_dir()).is_some_and(|bytes| bytes > 0));
