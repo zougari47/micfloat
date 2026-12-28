@@ -171,7 +171,13 @@ pub fn run(page: Option<&str>) -> Result<i32, String> {
             problem: None,
         };
         let messages = messages.lock().unwrap().take();
-        (state, messages.map_or_else(Task::none, Task::stream))
+        let messages = messages.map_or_else(Task::none, Task::stream);
+        // The window is open when this runs.
+        let dress = window::latest().and_then(window::raw_id::<u64>).then(|window| {
+            platform::dress_window(window);
+            Task::none()
+        });
+        (state, Task::batch([dress, messages]))
     };
 
     iced::application(boot, State::update, State::view)

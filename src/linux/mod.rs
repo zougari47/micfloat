@@ -124,6 +124,10 @@ pub fn app_window() -> PlatformSpecific {
     }
 }
 
+/// Tells the desktop more about the open Settings window. Nothing here: it
+/// finds the icon through the desktop file.
+pub fn dress_window(_window: u64) {}
+
 /// Opens the Settings window on the given page, as a program of its own that
 /// stays when this one ends.
 pub fn open_settings(page: &str) -> io::Result<()> {
