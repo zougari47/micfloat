@@ -126,3 +126,11 @@ jobs:
       # The tests are a program of their own. This is the one that users get.
       - name: Build the program
         run: cargo build --locked
+
+      # No helper runs here, so the answer is "not running", with exit code 1.
+      - name: Ask the program something
+        shell: bash
+        run: |
+          answer="$(target/debug/micfloat.exe helper status)" || [ $? -eq 1 ]
+          echo "$answer"
+          [[ "$answer" == "not running"* ]]
