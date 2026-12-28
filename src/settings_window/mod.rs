@@ -172,12 +172,10 @@ pub fn run(page: Option<&str>) -> Result<i32, String> {
         };
         let messages = messages.lock().unwrap().take();
         let messages = messages.map_or_else(Task::none, Task::stream);
-        // The window is open when this runs.
-        let dress = window::latest().and_then(window::raw_id::<u64>).then(|window| {
-            platform::dress_window(window);
-            Task::none()
-        });
-        (state, Task::batch([dress, messages]))
+        // The window is open when these run.
+        let dress = with_window(platform::dress_window);
+        let title_bar = colour_title_bar(color_scheme::is_dark());
+        (state, Task::batch([dress, title_bar, messages]))
     };
 
     iced::application(boot, State::update, State::view)
@@ -218,6 +216,20 @@ pub fn run(page: Option<&str>) -> Result<i32, String> {
         .run()
         .map_err(|error| error.to_string())?;
     Ok(0)
+}
+
+/// Does something with the open window, which the system knows by a number.
+fn with_window(act: impl Fn(u64) + Send + 'static) -> Task<Message> {
+    window::latest()
+        .and_then(window::raw_id::<u64>)
+        .then(move |window| {
+            act(window);
+            Task::none()
+        })
+}
+
+fn colour_title_bar(dark: bool) -> Task<Message> {
+    with_window(move |window| platform::colour_title_bar(window, dark))
 }
 
 /// Which of these text fields the keyboard is in, by its place in the list.
@@ -372,7 +384,10 @@ impl State {
                     ])
                 });
             }
-            Message::Dark(dark) => self.look = Look::new(dark, self.look.font),
+            Message::Dark(dark) => {
+                self.look = Look::new(dark, self.look.font);
+                return colour_title_bar(dark);
+            }
         }
         Task::none()
     }

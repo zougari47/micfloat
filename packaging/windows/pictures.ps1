@@ -52,11 +52,11 @@ function Start-Settings([string]$Page) {
     Start-Process $Program -ArgumentList "settings", "`"$Page`"" -PassThru
 }
 
-function Save-Pages([string]$Scale) {
-    Set-Dark $false
+function Save-Pages([string]$Scale, [string[]]$Looks) {
+    Set-Dark ($Looks[0] -eq "dark")
     $window = Start-Settings "General"
     Start-Sleep 6
-    foreach ($look in "light", "dark") {
+    foreach ($look in $Looks) {
         # The window is open while the colours change.
         Set-Dark ($look -eq "dark")
         foreach ($page in "General", "Pill", "Models", "My words", "Online", "About") {
@@ -90,13 +90,13 @@ try {
     Set-DisplayResolution -Width 1920 -Height 1080 -Force
     Start-Sleep 3
     Save-Pill 100
-    Save-Pages 100
+    Save-Pages 100 "light", "dark"
     # Two steps above what Windows recommends for this screen: 150%. No document
     # of Microsoft names this number, but the Settings of Windows use it.
     [void][Native]::SystemParametersInfo(0x9f, 2, [IntPtr]::Zero, 1)
     Start-Sleep 3
     Save-Pill 150
-    Save-Pages 150
+    Save-Pages 150 "dark", "light"
 } finally {
     Start-Process $Program -ArgumentList "helper", "stop" -Wait
 }

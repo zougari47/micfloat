@@ -302,7 +302,7 @@ fn screen() -> io::Result<(Area, f32)> {
     Ok((area(about.rcWork), scale_of(dpi)))
 }
 
-fn area(part: RECT) -> Area {
+pub(super) fn area(part: RECT) -> Area {
     Area {
         x: part.left,
         y: part.top,

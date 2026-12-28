@@ -16,6 +16,7 @@ pub mod leaving;
 pub mod pill;
 mod pipe;
 mod registry;
+mod window;
 
 use std::ffi::{OsStr, OsString};
 use std::fs::{self, File, OpenOptions};
@@ -26,26 +27,23 @@ use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle, RawHandle};
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::ptr::{self, null, null_mut};
+use std::ptr::{null, null_mut};
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::thread;
 use std::time::{Duration, SystemTime};
 
 use iced::window::settings::PlatformSpecific;
-use windows_sys::Win32::Foundation::{HANDLE, HWND, WAIT_FAILED};
+use windows_sys::Win32::Foundation::WAIT_FAILED;
 use windows_sys::Win32::Storage::FileSystem::{FILE_SHARE_READ, GetDiskFreeSpaceExW};
-use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::System::Threading::{
     CREATE_NEW_PROCESS_GROUP, CREATE_NO_WINDOW, CreateEventW, GetCurrentProcess, INFINITE,
     ResetEvent, SetEvent, SetProcessWorkingSetSize, TerminateProcess, WaitForMultipleObjects,
 };
-use windows_sys::Win32::UI::HiDpi::{GetDpiForWindow, GetSystemMetricsForDpi};
 use windows_sys::Win32::UI::Shell::ShellExecuteW;
-use windows_sys::Win32::UI::WindowsAndMessaging::{
-    ICON_BIG, ICON_SMALL, IMAGE_ICON, LR_SHARED, LoadImageW, SM_CXICON, SM_CXSMICON,
-    SW_SHOWNORMAL, SendMessageW, WM_SETICON,
-};
+use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+
+pub use window::{colour_title_bar, dress_window};
 
 /// The name of the app for the system.
 pub const APP_ID: &str = "com.alpha.micfloat";
@@ -53,36 +51,6 @@ pub const APP_ID: &str = "com.alpha.micfloat";
 /// What the Settings window tells the system about itself.
 pub fn app_window() -> PlatformSpecific {
     PlatformSpecific::default()
-}
-
-/// The number that `build.rs` gives to the icon.
-const ICON: u16 = 1;
-
-/// Gives the open Settings window its icon, in the size of the title bar and
-/// in that of the taskbar.
-pub fn dress_window(window: u64) {
-    let window = window as usize as HWND;
-    // SAFETY: Windows checks the window. An icon that is asked for as shared
-    // stays for as long as the program.
-    unsafe {
-        let dpi = GetDpiForWindow(window);
-        for (which, measure) in [(ICON_SMALL, SM_CXSMICON), (ICON_BIG, SM_CXICON)] {
-            let icon = icon(GetSystemMetricsForDpi(measure, dpi));
-            if !icon.is_null() {
-                SendMessageW(window, WM_SETICON, which as usize, icon as isize);
-            }
-        }
-    }
-}
-
-/// The icon of the program, so many pixels wide. Null if it has none.
-fn icon(size: i32) -> HANDLE {
-    // SAFETY: a small number stands for a name here. The call may do without
-    // the name of the program, and then means this one.
-    unsafe {
-        let name = ptr::without_provenance(usize::from(ICON));
-        LoadImageW(GetModuleHandleW(null()), name, IMAGE_ICON, size, size, LR_SHARED)
-    }
 }
 
 /// Where data lives that stays on this computer, such as speech models.
@@ -392,13 +360,6 @@ mod tests {
         };
         assert_eq!(page, UTF_8);
         assert_ne!(sharp, 0);
-    }
-
-    #[test]
-    fn the_program_has_its_icon() {
-        for size in [16, 24, 32, 48, 256] {
-            assert!(!icon(size).is_null(), "{size}");
-        }
     }
 
     #[test]

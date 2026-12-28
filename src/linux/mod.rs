@@ -128,6 +128,9 @@ pub fn app_window() -> PlatformSpecific {
 /// finds the icon through the desktop file.
 pub fn dress_window(_window: u64) {}
 
+/// The desktop colours the title bar by itself.
+pub fn colour_title_bar(_window: u64, _dark: bool) {}
+
 /// Opens the Settings window on the given page, as a program of its own that
 /// stays when this one ends.
 pub fn open_settings(page: &str) -> io::Result<()> {
