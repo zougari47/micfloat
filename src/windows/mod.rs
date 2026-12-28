@@ -43,7 +43,7 @@ use windows_sys::Win32::System::Threading::{
 use windows_sys::Win32::UI::Shell::ShellExecuteW;
 use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 
-pub use window::{colour_title_bar, dress_window};
+pub use window::dress_window;
 
 /// The name of the app for the system.
 pub const APP_ID: &str = "com.alpha.micfloat";

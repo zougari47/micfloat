@@ -4,29 +4,75 @@
 use std::mem;
 use std::ptr::{self, null, null_mut};
 
-use windows_sys::Win32::Foundation::{HANDLE, HWND, RECT};
+use iced::window::Window;
+use iced::window::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+use windows_sys::Win32::Foundation::{HANDLE, HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows_sys::Win32::Graphics::Dwm::{DWMWA_USE_IMMERSIVE_DARK_MODE, DwmSetWindowAttribute};
 use windows_sys::Win32::Graphics::Gdi::{
     GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow,
 };
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::HiDpi::{GetDpiForWindow, GetSystemMetricsForDpi};
+use windows_sys::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     GetWindowRect, ICON_BIG, ICON_SMALL, IMAGE_ICON, LR_SHARED, LoadImageW, SM_CXICON,
-    SM_CXSMICON, SWP_NOACTIVATE, SWP_NOZORDER, SendMessageW, SetWindowPos, WM_SETICON,
+    SM_CXSMICON, SWP_NOACTIVATE, SWP_NOZORDER, SendMessageW, SetWindowPos, WM_NCDESTROY,
+    WM_SETICON, WM_SETTINGCHANGE,
 };
 use windows_sys::core::BOOL;
 
+use super::color_scheme;
 use super::pill::area;
 use crate::pill_window::Area;
 
 /// The number that `build.rs` gives to the icon.
 const ICON: u16 = 1;
 
-/// Gives the window that has just opened its icon, in the size of the title
-/// bar and in that of the taskbar, and moves it off the taskbar.
-pub fn dress_window(window: u64) {
-    let window = window as usize as HWND;
+/// Dresses the window that has just opened. It has to run on the thread of the
+/// window.
+pub fn dress_window(window: &dyn Window) {
+    let Ok(handle) = window.window_handle() else {
+        return;
+    };
+    let RawWindowHandle::Win32(handle) = handle.as_raw() else {
+        return;
+    };
+    let window = handle.hwnd.get() as HWND;
+    set_icons(window);
+    fit(window);
+    colour_title_bar(window);
+    // SAFETY: the function has the shape that Windows asks for, and stays for
+    // as long as the program.
+    unsafe { SetWindowSubclass(window, Some(listen), 0, 0) };
+}
+
+/// Sees the messages of the window before winit does.
+unsafe extern "system" fn listen(
+    window: HWND,
+    message: u32,
+    first: WPARAM,
+    second: LPARAM,
+    _: usize,
+    _: usize,
+) -> LRESULT {
+    // SAFETY: the calls get what Windows has just handed over, on the same
+    // thread.
+    let answer = unsafe {
+        if message == WM_NCDESTROY {
+            RemoveWindowSubclass(window, Some(listen), 0);
+        }
+        DefSubclassProc(window, message, first, second)
+    };
+    // The user may have switched between light and dark. winit answers this
+    // message too, at times with the colour of before: so this comes after it.
+    if message == WM_SETTINGCHANGE {
+        colour_title_bar(window);
+    }
+    answer
+}
+
+/// One icon in the size of the title bar and one in that of the taskbar.
+fn set_icons(window: HWND) {
     // SAFETY: Windows checks the window. An icon that is asked for as shared
     // stays for as long as the program.
     unsafe {
@@ -38,17 +84,16 @@ pub fn dress_window(window: u64) {
             }
         }
     }
-    fit(window);
 }
 
-/// Makes the title bar dark or light. Windows 10 before the year 2020 does not
+/// Makes the title bar dark or light, as the apps of Windows are. Windows 10 before the year 2020 does not
 /// know this, and keeps it light.
-pub fn colour_title_bar(window: u64, dark: bool) {
-    let dark = BOOL::from(dark);
+fn colour_title_bar(window: HWND) {
+    let dark = BOOL::from(color_scheme::is_dark());
     // SAFETY: Windows checks the window, and reads as many bytes as `dark` has.
     unsafe {
         DwmSetWindowAttribute(
-            window as usize as HWND,
+            window,
             DWMWA_USE_IMMERSIVE_DARK_MODE as u32,
             (&raw const dark).cast(),
             mem::size_of::<BOOL>() as u32,

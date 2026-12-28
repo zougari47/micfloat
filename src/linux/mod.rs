@@ -32,7 +32,7 @@ use std::sync::OnceLock;
 use std::thread;
 use std::time::Duration;
 
-use iced::window::settings::PlatformSpecific;
+use iced::window::{Window, settings::PlatformSpecific};
 
 /// The name the desktop knows the app by. There has to be an installed desktop
 /// file with this name: see `packaging/linux`.
@@ -124,12 +124,9 @@ pub fn app_window() -> PlatformSpecific {
     }
 }
 
-/// Tells the desktop more about the open Settings window. Nothing here: it
-/// finds the icon through the desktop file.
-pub fn dress_window(_window: u64) {}
-
-/// The desktop colours the title bar by itself.
-pub fn colour_title_bar(_window: u64, _dark: bool) {}
+/// Does for the open Settings window what iced leaves undone. Nothing here:
+/// the desktop finds the icon through the desktop file.
+pub fn dress_window(_window: &dyn Window) {}
 
 /// Opens the Settings window on the given page, as a program of its own that
 /// stays when this one ends.
