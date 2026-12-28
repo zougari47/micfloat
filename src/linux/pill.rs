@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 use iced::futures::channel::mpsc::UnboundedReceiver;
 use iced::widget::canvas::{self, Canvas, Frame};
 use iced::{
-    Color, Element, Event, Length, Point, Rectangle, Renderer, Size, Task, Theme, Vector, mouse,
+    Color, Element, Event, Length, Rectangle, Renderer, Task, Theme, Vector, mouse,
     window,
 };
 use iced_layershell::actions::{
