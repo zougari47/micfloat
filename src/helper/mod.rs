@@ -260,7 +260,8 @@ impl Helper {
                     "micfloat: {reason}, trying again in {} s",
                     self.wait.as_secs()
                 );
-                Status::Starting.write();
+                let refused = Status::Ready(String::new());
+                if key::SHOWS_A_REFUSAL { refused } else { Status::Starting }.write();
                 self.bind_at = Some(Instant::now() + self.wait);
                 self.wait = (self.wait * 2).min(LONGEST_WAIT);
                 Ok(())

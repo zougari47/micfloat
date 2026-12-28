@@ -1,7 +1,7 @@
 //! Everything that only works on Windows: the sibling of the folder `linux`. It
 //! offers the same names to the code outside it.
 //!
-//! `key`, `keyboard`, `clipboard`, `clipboard_server`, `delivery` and `pill` are only
+//! `keyboard`, `clipboard`, `clipboard_server`, `delivery` and `pill` are only
 //! placeholders so far.
 
 pub mod autostart;

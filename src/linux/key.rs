@@ -23,6 +23,10 @@ pub fn desktop_keeps_it() -> bool {
     !desktop::current().is_ok_and(|desktop| desktop.keys_through_x11())
 }
 
+/// Whether the Settings window says that the key could not be taken while
+/// the helper tries again. Here the desktop may only be slow to start.
+pub const SHOWS_A_REFUSAL: bool = false;
+
 /// Where the key is changed in a session whose desktop does not keep it.
 pub const KEY_IN_SETTINGS: &str = "The key is Super+M, or the one that the line \
      key = \u{201c}Ctrl+Alt+D\u{201d} names under [shortcut] in \
