@@ -13,6 +13,8 @@ use std::sync::{Mutex, PoisonError};
 use std::thread;
 use std::time::Duration;
 
+use windows_sys::Win32::UI::WindowsAndMessaging::{ASFW_ANY, AllowSetForegroundWindow};
+
 use super::pipe::{self, Pipe};
 use super::runtime_dir;
 
@@ -57,6 +59,10 @@ pub fn claim() -> io::Result<Claim> {
 /// For the Settings window. The other process takes a second launch as "show
 /// yourself", and gets `words`: the page to show, or nothing.
 pub fn claim_settings(words: &str) -> io::Result<Claim> {
+    // Windows lets only the program that the user has just started, which is
+    // this one, come to the front. It may pass that on to the open window.
+    // SAFETY: the call takes a number.
+    unsafe { AllowSetForegroundWindow(ASFW_ANY) };
     claim_in(&runtime_dir()?, "micfloat-settings", words)
 }
 
