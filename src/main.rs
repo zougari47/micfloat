@@ -1,3 +1,7 @@
+// Without this, Windows opens a terminal at every start that does not come from
+// one: see `windows/console.rs`. The tests are a program for the terminal.
+#![cfg_attr(all(windows, not(test)), windows_subsystem = "windows")]
+
 mod audio;
 mod download;
 mod engine;
@@ -19,12 +23,16 @@ mod timing;
 mod transcribe;
 mod trim;
 mod voice;
+#[cfg(windows)]
+mod windows;
 mod words;
 
 // What only works on one system. All the code outside the folder of a system
 // calls it by this name.
 #[cfg(target_os = "linux")]
 use linux as platform;
+#[cfg(windows)]
+use windows as platform;
 
 use std::io::Write;
 use std::path::PathBuf;
@@ -46,6 +54,9 @@ use settings::{Settings, Transcription};
 use transcribe::Transcriber;
 
 fn main() {
+    // First, as it changes where everything after it is printed.
+    #[cfg(windows)]
+    platform::console::join_terminal();
     timing::start();
     // Asked now, while the answer is right: an update can replace the file.
     let _ = platform::program();

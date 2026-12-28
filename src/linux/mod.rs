@@ -32,6 +32,8 @@ use std::sync::OnceLock;
 use std::thread;
 use std::time::Duration;
 
+use iced::window::settings::PlatformSpecific;
+
 /// The name the desktop knows the app by. There has to be an installed desktop
 /// file with this name: see `packaging/linux`.
 pub const APP_ID: &str = "com.alpha.micfloat";
@@ -108,6 +110,14 @@ fn startable(named: PathBuf, exists: impl Fn(&Path) -> bool) -> PathBuf {
 /// terminal of this one is not for it.
 pub fn on_its_own(program: &mut Command) -> &mut Command {
     program.process_group(0)
+}
+
+/// What the Settings window tells the desktop about itself.
+pub fn app_window() -> PlatformSpecific {
+    PlatformSpecific {
+        application_id: APP_ID.into(),
+        ..PlatformSpecific::default()
+    }
 }
 
 /// Opens the Settings window on the given page, as a program of its own that

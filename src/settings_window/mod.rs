@@ -19,7 +19,7 @@ use std::sync::Mutex;
 use iced::futures::channel::mpsc::unbounded;
 use iced::keyboard::{self, Key, key::Named};
 use iced::widget::{Space, button, column, container, operation, row, scrollable, text};
-use iced::window::{self, settings::PlatformSpecific};
+use iced::window;
 use iced::{Element, Event, Length, Size, Subscription, Task, Theme, event, mouse, theme};
 
 use crate::download;
@@ -199,10 +199,7 @@ pub fn run(page: Option<&str>) -> Result<i32, String> {
         .window(window::Settings {
             size: SIZE,
             min_size: Some(MIN_SIZE),
-            platform_specific: PlatformSpecific {
-                application_id: APP_ID.into(),
-                ..PlatformSpecific::default()
-            },
+            platform_specific: platform::app_window(),
             ..window::Settings::default()
         })
         .settings(iced::Settings {
