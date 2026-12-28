@@ -315,7 +315,7 @@ fn model(settings: &Settings) -> Result<Option<Installed>, String> {
             language,
         }));
     }
-    let models = platform::models_dir().ok_or("neither MICFLOAT_MODEL_DIR nor HOME is set")?;
+    let models = platform::models_dir().ok_or(platform::NO_MODELS_DIR)?;
     let installed = models::find(&settings.model)
         .filter(|model| model.is_installed(&models))
         .map(|model| Installed {

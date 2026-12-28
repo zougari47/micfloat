@@ -32,6 +32,12 @@ pub const KEY_IN_SETTINGS: &str = "The key is Super+M, or the one that the line 
      key = \u{201c}Ctrl+Alt+D\u{201d} names under [shortcut] in \
      ~/.config/micfloat/settings.toml. Switch the shortcut off and on after you change it.";
 
+/// What the Settings window says of a desktop that has no such key, of one
+/// that has not answered yet, and of one that asks the user.
+pub const NO_KEY: &str = "This desktop cannot give MicFloat a key that works in every window.";
+pub const WAITING: &str = "Waiting for your desktop\u{2026}";
+pub const ASKING: &str = "Your desktop is asking you to confirm the key. Look for its window.";
+
 /// For desktops and users without the helper.
 const WITHOUT_HELPER: &str = "You can still dictate with a key of your choice: in the system\u{2019}s \
      shortcut settings, give MicFloat\u{2019}s \u{201c}Start dictation\u{201d} a key. Press it \

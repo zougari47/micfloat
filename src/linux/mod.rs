@@ -43,6 +43,10 @@ pub fn data_dir() -> Option<PathBuf> {
     base_dir("XDG_DATA_HOME", ".local/share")
 }
 
+/// What to say when `models_dir` finds no place, to a user and in a terminal.
+pub const NO_HOME: &str = "There is no home directory to keep models in.";
+pub const NO_MODELS_DIR: &str = "neither MICFLOAT_MODEL_DIR nor HOME is set";
+
 /// Where the speech models are installed, each in a directory of its own.
 pub fn models_dir() -> Option<PathBuf> {
     Some(data_dir()?.join("micfloat/models"))

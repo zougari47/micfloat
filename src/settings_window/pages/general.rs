@@ -216,20 +216,14 @@ fn status(context: &Context) -> (&'static str, Color) {
         return ("Starting\u{2026}", look.muted);
     };
     if helper.unsupported() {
-        let words = "This desktop cannot give MicFloat a key that works in every window.";
-        return (words, look.error);
+        return (key::NO_KEY, look.error);
     }
     if !helper.running {
         return ("The helper is not running.", look.error);
     }
     match &helper.status {
-        None | Some(Status::Starting | Status::Unsupported) => {
-            ("Waiting for your desktop\u{2026}", look.muted)
-        }
-        Some(Status::Asking) => (
-            "Your desktop is asking you to confirm the key. Look for its window.",
-            look.ink,
-        ),
+        None | Some(Status::Starting | Status::Unsupported) => (key::WAITING, look.muted),
+        Some(Status::Asking) => (key::ASKING, look.ink),
         Some(Status::Ready(key)) if key.is_empty() && !key::desktop_keeps_it() => (
             "The key could not be taken: another program has it, or its name is not a key.",
             look.error,

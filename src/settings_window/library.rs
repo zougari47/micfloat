@@ -170,7 +170,7 @@ impl Library {
         let Some(dir) = self.dir.clone() else {
             self.entries[index].status = Status::Missing {
                 downloaded: 0,
-                problem: Some("There is no home directory to keep models in.".into()),
+                problem: Some(platform::NO_HOME.into()),
             };
             return;
         };

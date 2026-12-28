@@ -84,6 +84,12 @@ pub const KEY_IN_SETTINGS: &str = "The key is Ctrl+Alt+M, or the one that the li
      key = \u{201c}Win+Alt+D\u{201d} names under [shortcut] in \
      %APPDATA%\\micfloat\\settings.toml. Switch the shortcut off and on after you change it.";
 
+/// What the Settings window says when there can be no key, and before Windows
+/// has answered. Windows asks the user nothing.
+pub const NO_KEY: &str = "Windows cannot give MicFloat a key that works in every window.";
+pub const WAITING: &str = "Waiting for Windows\u{2026}";
+pub const ASKING: &str = WAITING;
+
 /// For users without the helper.
 pub fn without_helper() -> String {
     "You can still dictate with a key of your choice: in the properties of a shortcut to \

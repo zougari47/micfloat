@@ -9,6 +9,9 @@ use super::{Wake, fonts, wait_for};
 const KEY: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize";
 const NAME: &str = "AppsUseLightTheme";
 
+/// What the Settings window says of the colour Auto of the pill.
+pub const AUTO: &str = "Auto follows Windows: cream when apps are light, graphite when they are dark.";
+
 /// False where Windows does not say, as light is its default.
 pub fn is_dark() -> bool {
     number_is_dark(registry::number(KEY, NAME))
