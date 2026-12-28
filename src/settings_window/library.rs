@@ -6,7 +6,7 @@ use iced::futures::channel::mpsc::UnboundedSender;
 
 use super::Message;
 use crate::download::{Download, Event, Failure};
-use crate::linux;
+use crate::platform;
 use crate::models::{self, Model};
 use crate::settings::Settings;
 
@@ -106,7 +106,7 @@ impl Library {
         // Any other click answers the question with "keep".
         let asked = self.asking.take() == Some(index);
         match (action, &self.entries[index].status) {
-            (Action::OpenSource, _) => linux::open_link(model.source),
+            (Action::OpenSource, _) => platform::open_link(model.source),
             (Action::Download, Status::Missing { downloaded, .. }) => {
                 let done = *downloaded;
                 self.start(index, model, done);

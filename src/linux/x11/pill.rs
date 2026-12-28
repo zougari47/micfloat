@@ -12,11 +12,7 @@ use std::time::{Duration, Instant};
 use iced::futures::StreamExt;
 use iced::futures::channel::mpsc::UnboundedReceiver;
 use iced::futures::executor::block_on;
-use iced::widget::canvas::Frame;
-use iced::{Color, Font, Pixels, Point, Rectangle, Size, Vector};
-use iced_core::Renderer as _;
-use iced_core::renderer::Headless as _;
-use iced_graphics::geometry::Renderer as _;
+use iced::Point;
 use x11rb::connection::{Connection, RequestConnection as _};
 use x11rb::protocol::Event;
 use x11rb::protocol::randr::ConnectionExt as _;
@@ -30,12 +26,12 @@ use x11rb::wrapper::ConnectionExt as _;
 
 use super::{Display, Failure};
 use crate::linux::desktop::{self, Desktop};
-use crate::linux::pill::{Target, pointer_at, target_at};
 use crate::linux::{Wake, color_scheme, wait_for};
 use crate::meter::Level;
 use crate::pill_look::{self, Look};
 use crate::pill_motion::{self, Motion, Update, Voice};
-use crate::settings::{self, PillColor, PillPosition, Side, Transparency};
+use crate::pill_window::{Area, Painter, Target, origin, target_at};
+use crate::settings::{self, PillColor, Transparency};
 use crate::timing;
 
 /// How often the pill is put above the other windows again. A window
@@ -88,11 +84,8 @@ fn show(
     let smooth = chosen.smooth_animations;
     let room = if smooth { look.room() } else { 0.0 };
     let scale = scale_in(&resources(&display));
-    let whole = Size::new(size.width + 2.0 * room, size.height + 2.0 * room);
-    let pixels = (
-        (whole.width * scale).ceil() as u32,
-        (whole.height * scale).ceil() as u32,
-    );
+    let mut painter = Painter::new(look, room, scale);
+    let pixels = painter.pixels();
     let place = origin(
         chosen.position,
         (pixels.0 as i32, pixels.1 as i32),
@@ -112,14 +105,6 @@ fn show(
             height: (size.height * scale).ceil() as u16,
         });
     }
-    let mut painter = Painter {
-        renderer: iced::Renderer::new(Font::DEFAULT, Pixels(16.0)),
-        look,
-        size,
-        room,
-        scale,
-        pixels,
-    };
 
     // What the pill is told arrives on another thread, which wakes this one.
     let wake = Arc::new(Wake::new()?);
@@ -235,43 +220,6 @@ fn show(
     }
     window.close();
     Ok(cancelled)
-}
-
-/// Draws the pill into a picture, with iced's renderer and no iced window.
-struct Painter {
-    renderer: iced::Renderer,
-    look: Look,
-    /// The size of the pill, and what the window has around it on every
-    /// side, both in the measures that the pill is drawn in.
-    size: Size,
-    room: f32,
-    /// How many pixels one of those measures is.
-    scale: f32,
-    /// The size of the window in pixels.
-    pixels: (u32, u32),
-}
-
-impl Painter {
-    /// The pill as it is now: four bytes for each pixel of the window, red,
-    /// green, blue and how solid it is, the colours already multiplied by
-    /// that.
-    fn paint(&mut self, motion: &Motion, pointer: Option<Point>) -> Vec<u8> {
-        let whole = Size::new(
-            self.size.width + 2.0 * self.room,
-            self.size.height + 2.0 * self.room,
-        );
-        self.renderer.reset(Rectangle::with_size(whole));
-        let mut frame = Frame::new(&self.renderer, whole);
-        if self.room != 0.0 {
-            frame.translate(Vector::new(self.room, self.room));
-        }
-        let pointer = pointer_at(&self.look, motion, self.size, pointer);
-        self.look.draw_motion(&mut frame, self.size, motion, pointer);
-        self.renderer.draw_geometry(frame.into_geometry());
-        let pixels = Size::new(self.pixels.0, self.pixels.1);
-        self.renderer
-            .screenshot(pixels, self.scale, Color::TRANSPARENT)
-    }
 }
 
 /// The X11 window of the pill.
@@ -586,21 +534,6 @@ fn scale_in(resources: &str) -> f32 {
         .clamp(1.0, 4.0)
 }
 
-/// A part of the screen, in pixels.
-#[derive(Debug, Clone, Copy, PartialEq)]
-struct Area {
-    x: i32,
-    y: i32,
-    width: i32,
-    height: i32,
-}
-
-impl Area {
-    fn holds(&self, (x, y): (i32, i32)) -> bool {
-        x >= self.x && x < self.x + self.width && y >= self.y && y < self.y + self.height
-    }
-}
-
 /// The part of the screen that the pill is placed in: one monitor, without
 /// the panels of the desktop.
 fn area(display: &Display) -> Result<Area, Failure> {
@@ -690,75 +623,10 @@ fn inside(monitor: Area, work: Option<Area>) -> Area {
     }
 }
 
-/// Where the top left corner of the window goes, in pixels. `window` is the
-/// size of the window, `room` what it has around the pill, and `gap` how
-/// far the pill stays from the edges of `area`. The room is taken from the
-/// gap, so the pill is in the same place with it and without, and in the
-/// same place as on a desktop with layer-shell.
-fn origin(
-    position: PillPosition,
-    window: (i32, i32),
-    room: i32,
-    gap: i32,
-    area: Area,
-) -> (i32, i32) {
-    let gap = gap - room;
-    let y = if position.is_top() {
-        area.y + gap
-    } else {
-        area.y + area.height - gap - window.1
-    };
-    let x = match position.side() {
-        Side::Left => area.x + gap,
-        Side::Centre => area.x + (area.width - window.0) / 2,
-        Side::Right => area.x + area.width - gap - window.0,
-    };
-    (x, y)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    const SCREEN: Area = Area {
-        x: 0,
-        y: 0,
-        width: 1366,
-        height: 768,
-    };
-
-    #[test]
-    fn the_six_places_are_those_of_the_layer_shell_pill() {
-        // The medium pill, 160 by 44, 24 from the edges.
-        let at = |position| origin(position, (160, 44), 0, 24, SCREEN);
-        assert_eq!(at(PillPosition::Bottom), (603, 700));
-        assert_eq!(at(PillPosition::Top), (603, 24));
-        assert_eq!(at(PillPosition::BottomLeft), (24, 700));
-        assert_eq!(at(PillPosition::BottomRight), (1182, 700));
-        assert_eq!(at(PillPosition::TopLeft), (24, 24));
-        assert_eq!(at(PillPosition::TopRight), (1182, 24));
-    }
-
-    #[test]
-    fn the_room_around_a_pill_that_moves_does_not_move_the_pill() {
-        let places = [
-            PillPosition::BottomLeft,
-            PillPosition::Bottom,
-            PillPosition::BottomRight,
-            PillPosition::TopLeft,
-            PillPosition::Top,
-            PillPosition::TopRight,
-        ];
-        for position in places {
-            let plain = origin(position, (160, 44), 0, 24, SCREEN);
-            for room in [6, 8, 10] {
-                let window = (160 + 2 * room, 44 + 2 * room);
-                let with_room = origin(position, window, room, 24, SCREEN);
-                // The pill starts `room` inside its window.
-                assert_eq!((with_room.0 + room, with_room.1 + room), plain, "{position:?}");
-            }
-        }
-    }
+    use crate::settings::PillPosition;
 
     #[test]
     fn the_pill_stays_on_its_monitor_and_off_the_panels() {

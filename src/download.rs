@@ -17,7 +17,7 @@ use std::time::{Duration, Instant};
 use sha2::{Digest, Sha256};
 use ureq::{Agent, AgentBuilder};
 
-use crate::linux;
+use crate::platform;
 use crate::models::{Model, RemoteFile, UNFINISHED, megabytes};
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
@@ -129,7 +129,7 @@ fn install(
     let part = model.part_dir(models);
     fs::create_dir_all(&part).map_err(disk)?;
     let needed = model.size().saturating_sub(model.downloaded(models)) + SPARE_SPACE;
-    if let Some(free) = linux::free_space(&part)
+    if let Some(free) = platform::free_space(&part)
         && free < needed
     {
         return Err(Failure::NoSpace(needed - free));

@@ -2,6 +2,7 @@ mod audio;
 mod download;
 mod engine;
 mod helper;
+#[cfg(target_os = "linux")]
 mod linux;
 mod listen;
 mod meter;
@@ -10,6 +11,7 @@ mod online;
 mod pieces;
 mod pill_look;
 mod pill_motion;
+mod pill_window;
 mod session;
 mod settings;
 mod settings_window;
@@ -19,6 +21,11 @@ mod trim;
 mod voice;
 mod words;
 
+// What only works on one system. All the code outside the folder of a system
+// calls it by this name.
+#[cfg(target_os = "linux")]
+use linux as platform;
+
 use std::io::Write;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, mpsc};
@@ -26,10 +33,10 @@ use std::time::Instant;
 
 use engine::Engine;
 use iced::futures::channel::mpsc::{UnboundedReceiver, UnboundedSender};
-use linux::delivery::Delivery;
-use linux::instance::{self, Claim};
-use linux::key_file::KeyFile;
-use linux::{clipboard, clipboard_server, keyboard, pill};
+use platform::delivery::Delivery;
+use platform::instance::{self, Claim};
+use platform::key_file::KeyFile;
+use platform::{clipboard, clipboard_server, keyboard, pill};
 use listen::Listener;
 use meter::Level;
 use models::{Installed, Kind};
@@ -41,7 +48,7 @@ use transcribe::Transcriber;
 fn main() {
     timing::start();
     // Asked now, while the answer is right: an update can replace the file.
-    let _ = linux::program();
+    let _ = platform::program();
     let args: Vec<String> = std::env::args().skip(1).collect();
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     let result = match args[..] {
@@ -53,7 +60,7 @@ fn main() {
         ["helper"] => helper::run(),
         ["helper", "status"] => Ok(helper::report()),
         ["helper", "stop"] => Ok(helper::stop()),
-        // For internal use: see `linux::clipboard`.
+        // For internal use: see `platform::clipboard`.
         [clipboard::SERVER_ARGUMENT] => {
             clipboard_server::run();
             Ok(0)
@@ -76,7 +83,7 @@ fn main() {
         }
     };
     let _ = std::io::stdout().flush();
-    linux::quit(code);
+    platform::quit(code);
 }
 
 fn dictate() -> Result<i32, String> {
@@ -103,7 +110,7 @@ fn dictate() -> Result<i32, String> {
         };
         let leave = move || {
             keyboard::settle();
-            linux::quit(leaving.code().unwrap_or(0));
+            platform::quit(leaving.code().unwrap_or(0));
         };
         instance
             .on_launch_or_leave(on_launch, leave)
@@ -297,7 +304,7 @@ fn model(settings: &Settings) -> Result<Option<Installed>, String> {
             language,
         }));
     }
-    let models = linux::models_dir().ok_or("neither MICFLOAT_MODEL_DIR nor HOME is set")?;
+    let models = platform::models_dir().ok_or("neither MICFLOAT_MODEL_DIR nor HOME is set")?;
     let installed = models::find(&settings.model)
         .filter(|model| model.is_installed(&models))
         .map(|model| Installed {
@@ -333,7 +340,7 @@ fn ask_for(
     look: settings::Pill,
     over: Over,
 ) -> Result<i32, String> {
-    if let Err(error) = linux::open_settings(missing.page) {
+    if let Err(error) = platform::open_settings(missing.page) {
         eprintln!("micfloat: could not open the Settings: {error}");
     }
     // There is no dictation that a later launch could finish.

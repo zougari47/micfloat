@@ -24,9 +24,9 @@ use iced::{Element, Event, Length, Size, Subscription, Task, Theme, event, mouse
 
 use crate::download;
 use crate::helper::remote::{self, Seen, Watch};
-use crate::linux::instance::{self, Claim};
-use crate::linux::key_file::KeyFile;
-use crate::linux::{self, APP_ID, color_scheme};
+use crate::platform::instance::{self, Claim};
+use crate::platform::key_file::KeyFile;
+use crate::platform::{self, APP_ID, color_scheme};
 use crate::settings::{Settings, ShortcutMode};
 use key_form::KeyForm;
 use library::{Action, Library};
@@ -158,7 +158,7 @@ pub fn run(page: Option<&str>) -> Result<i32, String> {
         });
         let state = State {
             settings,
-            library: Library::new(linux::models_dir(), downloads.clone()),
+            library: Library::new(platform::models_dir(), downloads.clone()),
             list: ModelList::default(),
             words: WordList::default(),
             pill: PillForm::default(),

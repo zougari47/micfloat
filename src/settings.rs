@@ -398,7 +398,7 @@ fn usable<T: DeserializeOwned>(name: &str) -> impl Fn(Value) -> Option<T> {
 }
 
 fn path() -> Option<PathBuf> {
-    Some(crate::linux::config_dir()?.join("micfloat/settings.toml"))
+    Some(crate::platform::config_dir()?.join("micfloat/settings.toml"))
 }
 
 fn with_suffix(path: &Path, suffix: &str) -> PathBuf {

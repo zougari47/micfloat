@@ -14,6 +14,7 @@ pub mod key;
 pub mod key_file;
 pub mod keyboard;
 mod kwin_keys;
+pub mod leaving;
 pub mod pill;
 pub mod portal;
 pub mod shortcuts;
@@ -103,13 +104,16 @@ fn startable(named: PathBuf, exists: impl Fn(&Path) -> bool) -> PathBuf {
     }
 }
 
+/// Makes a program that is about to be started one of its own: Ctrl+C in the
+/// terminal of this one is not for it.
+pub fn on_its_own(program: &mut Command) -> &mut Command {
+    program.process_group(0)
+}
+
 /// Opens the Settings window on the given page, as a program of its own that
 /// stays when this one ends.
 pub fn open_settings(page: &str) -> io::Result<()> {
-    Command::new(program()?)
-        .args(["settings", page])
-        .stdin(Stdio::null())
-        .process_group(0)
+    on_its_own(Command::new(program()?).args(["settings", page]).stdin(Stdio::null()))
         .spawn()
         .map(drop)
 }
