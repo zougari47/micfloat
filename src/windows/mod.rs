@@ -1,8 +1,7 @@
 //! Everything that only works on Windows: the sibling of the folder `linux`. It
 //! offers the same names to the code outside it.
 //!
-//! `keyboard`, `clipboard`, `clipboard_server`, `delivery` and `pill` are only
-//! placeholders so far.
+//! `pill` is only a placeholder so far.
 
 pub mod autostart;
 pub mod clipboard;
@@ -299,7 +298,9 @@ fn milliseconds(patience: Option<Duration>) -> u32 {
 
 /// Ends the process at once. The usual exit runs the C++ destructors of the
 /// speech library, which is not safe while its threads may still be working.
+/// Only a paste may finish first: it puts the user's clipboard back.
 pub fn quit(code: i32) -> ! {
+    keyboard::settle();
     // SAFETY: this ends the process itself, and takes any code.
     unsafe { TerminateProcess(GetCurrentProcess(), code as u32) };
     // Not reached.

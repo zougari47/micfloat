@@ -430,7 +430,7 @@ fn named(key: &str) -> Option<(u16, String)> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::platform::wait_for;
+    use crate::platform::{keyboard, wait_for};
 
     fn chord(name: &str) -> Option<(u32, u16, String)> {
         let chord = Chord::parse(name)?;
@@ -550,5 +550,24 @@ mod tests {
             assert_eq!(key.news().unwrap(), Some(expected));
         }
         assert_eq!(key.news().unwrap(), None);
+    }
+
+    /// With real presses, as from a keyboard.
+    #[test]
+    fn a_held_key_is_down_until_it_is_let_go() {
+        let _alone = keyboard::alone();
+        let mut key = Key::connect().unwrap();
+        key.bind(Some("Ctrl+Alt+Shift+F20"), || ()).unwrap();
+        let next = |key: &mut Key, patience| {
+            wait_for(&[key.descriptor()], Some(Duration::from_millis(patience)));
+            key.news().unwrap()
+        };
+        let keys = [VK_CONTROL, VK_MENU, VK_SHIFT, VK_F1 + 19];
+        keyboard::press(&keys).unwrap();
+        let pressed = next(&mut key, 10_000);
+        let held = next(&mut key, 200);
+        keyboard::lift(&keys).unwrap();
+        assert_eq!((pressed, held), (Some(News::Down), None));
+        assert_eq!(next(&mut key, 10_000), Some(News::Up));
     }
 }
