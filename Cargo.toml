@@ -8,7 +8,14 @@ publish = false
 [dependencies]
 cpal = "0.18"
 sherpa-onnx = "2.0.4"
-iced = { version = "0.14", default-features = false, features = ["tiny-skia", "canvas", "thread-pool", "wayland", "x11"] }
+iced = { version = "0.14", default-features = false, features = ["tiny-skia", "canvas", "thread-pool"] }
+# The two parts of iced that draw the pill into a picture without a window
+# of iced. iced is built on them, so they cost no build.
+iced_core = "0.14"
+iced_graphics = { version = "0.14", features = ["geometry"] }
+# Loads one font for the pill instead of every font of the computer, see
+# vendor/fontdb/MICFLOAT.md.
+fontdb = "0.23"
 # For downloading speech models. The speech library already builds ureq 2,
 # rustls and ring for its own build script, and sha2 is in the tree as well.
 ureq = { version = "2.12", default-features = false, features = ["tls", "proxy-from-env"] }
@@ -21,6 +28,8 @@ toml = { version = "1", default-features = false, features = ["parse", "display"
 serde_json = "1"
 
 [target.'cfg(target_os = "linux")'.dependencies]
+# The same iced as above, with the two window systems of Linux.
+iced = { version = "0.14", default-features = false, features = ["wayland", "x11"] }
 iced_layershell = { version = "0.19", default-features = false }
 libc = "0.2"
 # The system's libdbus, much lighter to build than a D-Bus library in Rust.
@@ -28,20 +37,29 @@ dbus = "0.9"
 wayland-client = "0.31"
 wayland-protocols = { version = "0.32", features = ["client", "staging"] }
 wayland-protocols-plasma = { version = "0.3", features = ["client"] }
-# Loads one font for the pill instead of every font of the computer, see
-# vendor/fontdb/MICFLOAT.md.
-fontdb = "0.23"
 # For desktops without layer-shell: the X11 protocol in Rust, with no X11
 # library of the system. iced uses the same crate for its clipboard.
 x11rb = { version = "0.13", features = ["randr", "shape", "xfixes", "xtest"] }
-# The two parts of iced that draw the pill into a picture without a window
-# of iced, for the X11 pill. iced is built on them, so they cost no build.
-iced_core = "0.14"
-iced_graphics = { version = "0.14", features = ["geometry"] }
 # Not used directly. iced_layershell 0.19 does not compile with later betas,
 # which cargo would otherwise pick.
 winit-common = { version = "=0.31.0-beta.2", default-features = false }
 winit-core = { version = "=0.31.0-beta.2", default-features = false }
+
+[target.'cfg(windows)'.dependencies]
+# The functions of Windows, by name only. Already in the tree of iced.
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Security_Authorization",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Console",
+    "Win32_System_IO",
+    "Win32_System_Pipes",
+    "Win32_System_Registry",
+    "Win32_System_Threading",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
 
 # softbuffer keeps the area around the pill transparent, and fontdb lets the
 # pill load one font only: see MICFLOAT.md in each folder.
