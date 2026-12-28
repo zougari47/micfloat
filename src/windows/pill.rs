@@ -555,7 +555,11 @@ mod tests {
     use super::*;
     use crate::platform::keyboard::alone;
     use iced::futures::channel::mpsc::{UnboundedSender, unbounded};
+    use std::path::Path;
     use std::thread::JoinHandle;
+    use windows_sys::Win32::Graphics::Gdi::{
+        BitBlt, CAPTUREBLT, CreateCompatibleBitmap, GetDC, GetDIBits, ReleaseDC, SRCCOPY,
+    };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         FindWindowW, GetWindowRect, IsWindowVisible, SendMessageW, WM_CLOSE, WindowFromPoint,
     };
@@ -608,14 +612,18 @@ mod tests {
     }
 
     fn shown() -> Shown {
+        shown_as(settings::Pill::default(), Arc::default())
+    }
+
+    fn shown_as(chosen: settings::Pill, level: Arc<Level>) -> Shown {
         let (tell, updates) = unbounded();
         let (ask, asked) = mpsc::channel();
         let also_ask = ask.clone();
         let done = thread::spawn(move || {
             run(
                 updates,
-                Arc::new(Level::default()),
-                settings::Pill::default(),
+                level,
+                chosen,
                 move || ask.send("finish").unwrap(),
                 move || also_ask.send("cancel").unwrap(),
             )
@@ -694,6 +702,92 @@ mod tests {
         pill.click(0.88);
         assert_eq!(pill.asked.recv_timeout(Duration::from_secs(5)), Ok("cancel"));
         assert_eq!(pill.done.join().unwrap(), Ok(true));
+    }
+
+    /// Writes the part of the screen around the pill into a .bmp file.
+    fn photograph(pill: &Shown, path: &Path) {
+        let place = pill.rectangle();
+        let around = 30;
+        let (x, y) = (place.left - around, place.top - around);
+        let width = place.right - place.left + 2 * around;
+        let height = place.bottom - place.top + 2 * around;
+        let mut pixels = vec![0u8; (width * height * 4) as usize];
+        let mut info = BITMAPINFO::default();
+        info.bmiHeader.biSize = mem::size_of::<BITMAPINFOHEADER>() as u32;
+        info.bmiHeader.biWidth = width;
+        info.bmiHeader.biHeight = height;
+        info.bmiHeader.biPlanes = 1;
+        info.bmiHeader.biBitCount = 32;
+        info.bmiHeader.biCompression = BI_RGB;
+        // SAFETY: `pixels` has room for the picture that `info` speaks of, and
+        // what is made here is given back in the other order.
+        unsafe {
+            let screen = GetDC(null_mut());
+            let memory = CreateCompatibleDC(screen);
+            let bitmap = CreateCompatibleBitmap(screen, width, height);
+            let before = SelectObject(memory, bitmap);
+            let how = SRCCOPY | CAPTUREBLT;
+            assert_ne!(BitBlt(memory, 0, 0, width, height, screen, x, y, how), 0);
+            SelectObject(memory, before);
+            let to = pixels.as_mut_ptr().cast();
+            let rows = GetDIBits(memory, bitmap, 0, height as u32, to, &mut info, DIB_RGB_COLORS);
+            assert_eq!(rows, height);
+            DeleteObject(bitmap);
+            DeleteDC(memory);
+            ReleaseDC(null_mut(), screen);
+        }
+        let mut file = b"BM".to_vec();
+        for number in [54 + pixels.len() as u32, 0, 54, 40, width as u32, height as u32] {
+            file.extend(number.to_le_bytes());
+        }
+        file.extend([1, 0, 32, 0]);
+        file.extend([0; 24]);
+        file.extend(pixels);
+        std::fs::write(path, file).unwrap();
+    }
+
+    /// Speaks for a while, or keeps silent.
+    fn speak(level: &Level, loud: f32) {
+        for step in 0..40 {
+            // Words with gaps between them.
+            let loud = if step % 8 < 6 { loud } else { 0.001 };
+            level.set_from(&[loud, -loud]);
+            thread::sleep(Duration::from_millis(40));
+        }
+    }
+
+    /// For the eye: the workflow runs it by its name and keeps the pictures.
+    #[test]
+    #[ignore = "makes pictures, in the folder that MICFLOAT_PICTURES names"]
+    fn pictures_of_the_pill() {
+        let _alone = alone();
+        let folder = std::env::var_os("MICFLOAT_PICTURES").expect("no folder for the pictures");
+        let folder = Path::new(&folder);
+        for (name, color) in [("cream", PillColor::Cream), ("graphite", PillColor::Graphite)] {
+            let chosen = settings::Pill {
+                color,
+                ..settings::Pill::default()
+            };
+            let level = Arc::new(Level::default());
+            let pill = shown_as(chosen, level.clone());
+            let photo = |what: &str| photograph(&pill, &folder.join(format!("pill-{name}-{what}.bmp")));
+            speak(&level, 0.001);
+            photo("1-silence");
+            speak(&level, 0.2);
+            speak(&level, 0.2);
+            photo("2-listening");
+            for (update, what) in [
+                (Update::Transcribing, "3-working"),
+                (Update::Notice("Copied"), "4-copied"),
+                (Update::Failed("No microphone"), "5-error"),
+            ] {
+                pill.tell.unbounded_send(update).unwrap();
+                thread::sleep(Duration::from_millis(900));
+                photo(what);
+            }
+            pill.tell.unbounded_send(Update::Close).unwrap();
+            assert_eq!(pill.done.join().unwrap(), Ok(false));
+        }
     }
 
     #[test]

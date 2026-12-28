@@ -140,3 +140,17 @@ jobs:
       - name: Look for the manifest in the program
         shell: bash
         run: grep -qa 'PerMonitorV2, PerMonitor' target/debug/micfloat.exe
+
+      # For a person to look at. No test compares them.
+      - name: Take pictures of the windows
+        shell: pwsh
+        timeout-minutes: 10
+        run: packaging/windows/pictures.ps1 target/debug/micfloat.exe pictures
+
+      - name: Keep the pictures
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-pictures
+          path: pictures
+          retention-days: 5
