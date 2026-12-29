@@ -13,6 +13,7 @@ pub mod key;
 pub mod key_file;
 pub mod keyboard;
 pub mod leaving;
+mod log;
 pub mod pill;
 mod pipe;
 mod registry;
@@ -141,7 +142,7 @@ pub fn program() -> io::Result<&'static Path> {
 /// a terminal either.
 pub fn on_its_own(program: &mut Command) -> &mut Command {
     program
-        .env(console::ON_ITS_OWN, "1")
+        .env(console::ON_ITS_OWN, console::on_its_own())
         .creation_flags(CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP)
 }
 

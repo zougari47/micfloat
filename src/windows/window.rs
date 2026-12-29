@@ -86,8 +86,8 @@ fn set_icons(window: HWND) {
     }
 }
 
-/// Makes the title bar dark or light, as the apps of Windows are. Windows 10 before the year 2020 does not
-/// know this, and keeps it light.
+/// Makes the title bar dark or light, as the apps of Windows are. Windows 10
+/// before the year 2020 does not know this, and keeps it light.
 fn colour_title_bar(window: HWND) {
     let dark = BOOL::from(color_scheme::is_dark());
     // SAFETY: Windows checks the window, and reads as many bytes as `dark` has.
