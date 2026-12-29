@@ -2,7 +2,7 @@
 # Makes MicFloat.app out of a built program. It needs a Mac with the command
 # line tools of Xcode.
 #
-#   build-app.sh <program> <version> <folder for the app>
+#   build-app.sh <program> <version> <folder for the app> [signing identity]
 set -eu
 
 APP_ID=com.alpha.micfloat
@@ -12,10 +12,11 @@ fail() {
     exit 1
 }
 
-[ $# -eq 3 ] || fail "usage: build-app.sh <program> <version> <folder>"
+[ $# -eq 3 ] || [ $# -eq 4 ] || fail "usage: build-app.sh <program> <version> <folder> [identity]"
 program=$1
 version=$2
 folder=$3
+identity=${4:--}
 [ -f "$program" ] || fail "there is no program $program"
 # macOS wants numbers only, so 1.1.0-rc1 is 1.1.0 there.
 number=${version%%-*}
@@ -79,7 +80,7 @@ cat > "$app/Contents/Info.plist" << END
 </plist>
 END
 
-# An ad-hoc signature: it says that nothing has changed since, and not who made
+# Without an identity, an ad-hoc signature: it says that nothing has changed since, and not who made
 # the app. Macs with Apple Silicon start nothing without one.
-codesign --force --sign - --identifier "$APP_ID" "$app"
+codesign --force --sign "$identity" --identifier "$APP_ID" "$app"
 echo "$app"
