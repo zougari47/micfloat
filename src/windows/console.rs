@@ -11,10 +11,10 @@
 //!
 //! Where there is no terminal, the messages go to the file of `log.rs`.
 
-use std::fs::OpenOptions;
+use std::fs::{File, OpenOptions};
 use std::os::windows::io::IntoRawHandle;
 
-use windows_sys::Win32::Foundation::{HANDLE, INVALID_HANDLE_VALUE};
+use windows_sys::Win32::Foundation::{HANDLE, INVALID_HANDLE_VALUE, SYSTEMTIME};
 use windows_sys::Win32::Storage::FileSystem::{
     FILE_TYPE_DISK, FILE_TYPE_PIPE, FILE_TYPE_UNKNOWN, GetFileType,
 };
@@ -22,6 +22,7 @@ use windows_sys::Win32::System::Console::{
     ATTACH_PARENT_PROCESS, AttachConsole, GetStdHandle, STD_ERROR_HANDLE, STD_OUTPUT_HANDLE,
     SetStdHandle,
 };
+use windows_sys::Win32::System::SystemInformation::GetLocalTime;
 
 use super::log;
 
@@ -68,6 +69,22 @@ pub fn join_terminal() {
             unsafe { SetStdHandle(output, terminal.into_raw_handle()) };
         }
     }
+}
+
+/// Makes everything that is printed as a message go to this file, until the
+/// end. False if Windows refuses.
+pub fn send_messages_to(file: File) -> bool {
+    // SAFETY: the handle is open, and stays so until the end.
+    unsafe { SetStdHandle(STD_ERROR_HANDLE, file.into_raw_handle()) != 0 }
+}
+
+/// The time on the user's clock.
+pub fn now() -> String {
+    let mut now = SYSTEMTIME::default();
+    // SAFETY: the call only writes to `now`.
+    unsafe { GetLocalTime(&mut now) };
+    let SYSTEMTIME { wYear, wMonth, wDay, wHour, wMinute, wSecond, .. } = now;
+    format!("{wYear}-{wMonth:02}-{wDay:02} {wHour:02}:{wMinute:02}:{wSecond:02}")
 }
 
 fn leads_somewhere(output: HANDLE) -> bool {

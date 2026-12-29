@@ -68,6 +68,11 @@ pub fn models_dir() -> Option<PathBuf> {
     Some(data_dir()?.join("micfloat\\models"))
 }
 
+/// Where the log file is.
+fn log_dir() -> Option<PathBuf> {
+    Some(data_dir()?.join("micfloat"))
+}
+
 /// Where the user's settings live.
 pub fn config_dir() -> Option<PathBuf> {
     base_dir("APPDATA", "AppData\\Roaming", |name| std::env::var_os(name))
