@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicU16, Ordering};
 
 use objc2_core_foundation::{CFData, CFRetained, CFString, CFType};
 
-use super::event_loop::on_main_thread;
+use super::event_loop::{on_main_thread, soon};
 
 /// The places that can write a letter or a digit.
 const PLACES: std::ops::RangeInclusive<u16> = 0..=50;
@@ -52,19 +52,6 @@ unsafe extern "C" {
     fn LMGetKbdType() -> u8;
 }
 
-/// The queue of the main thread, in dispatch/queue.h.
-#[repr(C)]
-struct Queue([u8; 0]);
-
-unsafe extern "C" {
-    static _dispatch_main_q: Queue;
-    fn dispatch_async_f(
-        queue: *const Queue,
-        context: *mut c_void,
-        work: extern "C" fn(*mut c_void),
-    );
-}
-
 /// The place that writes this capital letter or digit.
 ///
 /// The layout can only be asked on the main thread: macOS ends a program that
@@ -90,9 +77,7 @@ pub fn learn_paste_key() {
     if on_main_thread() {
         learn(null_mut());
     } else {
-        // SAFETY: the queue is there as long as the process, and `learn`
-        // needs no context.
-        unsafe { dispatch_async_f(&raw const _dispatch_main_q, null_mut(), learn) };
+        soon(learn);
     }
 }
 

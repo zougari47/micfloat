@@ -49,6 +49,27 @@ pub fn on_main_thread() -> bool {
     unsafe { libc::pthread_main_np() == 1 }
 }
 
+/// The queue of the main thread, in dispatch/queue.h.
+#[repr(C)]
+struct Queue([u8; 0]);
+
+unsafe extern "C" {
+    static _dispatch_main_q: Queue;
+    fn dispatch_async_f(
+        queue: *const Queue,
+        context: *mut c_void,
+        work: extern "C" fn(*mut c_void),
+    );
+}
+
+/// Lets the main thread do this as soon as it runs its loop. Nobody waits for
+/// it. `work` gets a null pointer.
+pub fn soon(work: extern "C" fn(*mut c_void)) {
+    // SAFETY: the queue is there as long as the process, and `work` needs no
+    // context.
+    unsafe { dispatch_async_f(&raw const _dispatch_main_q, null_mut(), work) };
+}
+
 /// Runs the event loop until `ready` says so, or for `patience`. It asks
 /// `ready` again whenever one of the descriptors can be read or an event has
 /// come. Only for the main thread.
