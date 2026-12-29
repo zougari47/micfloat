@@ -1,5 +1,6 @@
 #!/bin/sh
-# Removes MicFloat from the current user's home folder. It needs no sudo.
+# Removes MicFloat from the current user's home folder, on Linux or on a Mac.
+# It needs no sudo.
 # A MicFloat from a .deb or .rpm package is left to the package manager;
 # what such a one left in the home folder is removed here as well.
 #
@@ -24,13 +25,15 @@ die() {
 usage() {
     cat <<EOF
 Removes MicFloat: the program, its entry in the app menu and the file that
-starts its shortcut helper when you log in.
+starts its shortcut helper when you log in. On a Mac: MicFloat.app, the
+command micfloat, that file and the log.
 
 Usage: sh uninstall.sh [options]
 
   --purge         also remove your settings, the Speechmatics key and the
                   downloaded speech models
-  --prefix DIR    the program is in DIR/bin (default: ~/.local)
+  --prefix DIR    the program is in DIR/bin (default: ~/.local), on a Mac
+                  the app is in DIR/Applications
   -h, --help      show this text
 
 The same as a variable: MICFLOAT_PREFIX.
@@ -86,6 +89,63 @@ refresh_menu() {
     fi
 }
 
+# Whether a program of the app runs that has a window: the Settings, or the
+# pill of a dictation.
+mac_window_is_open() {
+    ps -xww -o args= | grep -Eq '/MicFloat\.app/Contents/MacOS/micfloat( settings.*)?$'
+}
+
+uninstall_on_mac() {
+    APPS_DIR="$PREFIX/Applications"
+    [ "$PREFIX" != "$HOME/.local" ] || APPS_DIR="$HOME/Applications"
+    APP="$APPS_DIR/MicFloat.app"
+    BIN="$APP/Contents/MacOS/$PROGRAM"
+    COMMAND="$PREFIX/bin/$PROGRAM"
+    DATA="$HOME/Library/Application Support/micfloat"
+
+    say "MicFloat uninstaller"
+    if mac_window_is_open; then
+        die "MicFloat's window is still open. Please close it and try again. Nothing was removed."
+    fi
+    # Only if there is a helper: macOS may not have allowed the app yet, and
+    # would show its warning.
+    if ps -xww -o args= | grep -q '/MicFloat\.app/Contents/MacOS/micfloat helper$' && [ -x "$BIN" ]; then
+        "$BIN" helper stop >/dev/null 2>&1 ||
+            die "The shortcut helper does not stop. Nothing was removed."
+        say "Stopped the shortcut helper."
+    fi
+
+    if [ -d "$APP" ]; then
+        rm -rf "$APP"
+        say "Removed: $APP"
+        REMOVED=1
+    fi
+    if [ -f "$COMMAND" ] && grep -q '^# Starts MicFloat\.app\.' "$COMMAND"; then
+        remove_file "$COMMAND"
+    fi
+    remove_file "$HOME/Library/LaunchAgents/$APP_ID.helper.plist"
+    [ "$REMOVED" = 1 ] || say "MicFloat is not installed here: there is no $APP."
+    remove_dir "$HOME/Library/Logs/micfloat" "log"
+
+    KEPT=0
+    if [ "$PURGE" = 1 ]; then
+        remove_dir "$DATA" "settings, Speechmatics key and speech models"
+    else
+        # Locks and sockets, of no use without the program.
+        rm -rf "$DATA/run"
+        keep_dir "$DATA" "settings, Speechmatics key and speech models"
+        [ "$KEPT" = 0 ] || say "To remove these too, run the uninstaller again with --purge."
+    fi
+
+    say ""
+    if [ "$REMOVED" = 1 ]; then
+        say "MicFloat is removed."
+        say "If System Settings still lists it under Privacy & Security, you can take it off the lists there."
+    else
+        say "Nothing to remove."
+    fi
+}
+
 main() {
     PREFIX=${MICFLOAT_PREFIX:-}
     PURGE=0
@@ -110,8 +170,12 @@ main() {
     PREFIX=${PREFIX:-$HOME/.local}
     case $PREFIX in
         /*) ;;
-        *) die "The folder given with --prefix has to be a full path, like /home/you/.local." ;;
+        *) die "The folder given with --prefix has to be a full path, like $HOME/.local." ;;
     esac
+    if [ "$(uname -s)" = Darwin ]; then
+        uninstall_on_mac
+        return 0
+    fi
     BIN="$PREFIX/bin/$PROGRAM"
     DATA_HOME=$(xdg_dir "${XDG_DATA_HOME:-}" "$HOME/.local/share")
     CONFIG_HOME=$(xdg_dir "${XDG_CONFIG_HOME:-}" "$HOME/.config")
