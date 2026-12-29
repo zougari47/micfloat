@@ -2,8 +2,7 @@
 //! `windows`. It offers the same names to the code outside it.
 //!
 //! What is plain Unix, or knows no system at all, is used from those two
-//! folders and not written again. The pill is not there yet: look for "A
-//! placeholder" at the top of a file.
+//! folders and not written again.
 
 pub mod autostart;
 pub mod clipboard;

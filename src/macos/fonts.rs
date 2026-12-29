@@ -16,8 +16,6 @@ const FAMILIES: [(&str, &str); 3] = [
 /// From now on this process loads one font file instead of the fonts of the
 /// system. Call it before the first text is drawn, and only in a process
 /// that shows nothing but the pill.
-// The pill calls it, which a later step makes.
-#[allow(dead_code)]
 pub fn only_the_pills() {
     // Without a file all fonts are loaded.
     fontdb::instead_of_system_fonts(|| of_the_system().map(|(_, file)| file).into_iter().collect());

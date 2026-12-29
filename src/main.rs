@@ -15,6 +15,7 @@ mod meter;
 mod models;
 mod online;
 mod pieces;
+mod pill_demo;
 mod pill_look;
 mod pill_motion;
 mod pill_window;
@@ -41,7 +42,7 @@ use windows as platform;
 use std::io::Write;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, mpsc};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use engine::Engine;
 use iced::futures::channel::mpsc::{UnboundedReceiver, UnboundedSender};
@@ -83,6 +84,12 @@ fn main() {
         // For testing without a mic. `transcribe` asks the model or the online
         // service, as the Settings say.
         ["paste"] => paste_stdin(),
+        // Shows the pill in all its states, for some seconds each.
+        ["pill"] => pill_demo::run(pill_demo::STAY),
+        ["pill", seconds] => match seconds.parse().map(Duration::try_from_secs_f32) {
+            Ok(Ok(stay)) => pill_demo::run(stay),
+            _ => Err("the number of seconds is not a number".into()),
+        },
         ["transcribe", file] => transcribe_file(file, transcribe::THREADS),
         ["transcribe", file, threads] => match threads.parse() {
             Ok(threads) => transcribe_file(file, threads),
