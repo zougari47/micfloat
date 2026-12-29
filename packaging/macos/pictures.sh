@@ -71,21 +71,44 @@ for look in light dark; do
     close_settings
 done
 
-# A double click on the app, first with no helper and then with one.
-"$program" helper stop || true
-sleep 1
-open "$app"
-sleep 6
-take opened
-echo "opened: in front is $(front)"
-pgrep -lf "$program" || true
-osascript -e 'tell application "Finder" to activate' || true
-pkill -f "$program\$" || true
-close_settings
+# A double click on the app: once with no helper, then again and again with a
+# helper that was started in every way there is. The Settings have to open.
+missing=0
+double_click() {
+    lsappinfo list | grep -A 6 '"MicFloat"' || true
+    open "$app" || echo "$1: open failed"
+    sleep 6
+    take "$1"
+    echo "$1: in front is $(front)"
+    pgrep -lf "$program" || true
+    if [ -z "$(windows)$(pgrep -f "$program\$")" ]; then
+        echo "$1: NO SETTINGS WINDOW"
+        log show --last 12s --style compact --predicate \
+            'eventMessage CONTAINS[c] "micfloat"' | cut -c 1-300 | tail -n 25 || true
+        missing=1
+    fi
+    pkill -f "$program\$" || true
+    close_settings
+}
+
+stop_helper() {
+    "$program" helper stop || true
+    sleep 1
+}
+
+stop_helper
+double_click opened
+# The Settings window has started a helper, which stays.
+double_click opened-again
+stop_helper
 "$program" helper 2> "$folder/helper.txt" &
 sleep 3
-open "$app"
-sleep 6
-take opened-with-helper
-echo "opened with a helper: in front is $(front)"
-pgrep -lf "$program" || true
+double_click opened-with-helper
+stop_helper
+# As at login. The Settings window has written the file.
+agent=~/Library/LaunchAgents/com.alpha.micfloat.helper.plist
+launchctl bootstrap "gui/$(id -u)" "$agent" || true
+sleep 3
+double_click opened-after-login
+launchctl bootout "gui/$(id -u)" "$agent" || true
+exit $missing

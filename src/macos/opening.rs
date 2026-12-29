@@ -9,6 +9,9 @@ use std::ffi::c_void;
 use std::ptr::null_mut;
 use std::sync::OnceLock;
 
+use objc2_app_kit::{NSApplication, NSApplicationActivationPolicy};
+use objc2_foundation::MainThreadMarker;
+
 use super::APP_ID;
 
 /// Whether the user opened the app, in Finder, the Dock, Launchpad or with
@@ -61,6 +64,16 @@ unsafe extern "C" {
 pub(super) fn listen() {
     static INSTALLED: OnceLock<()> = OnceLock::new();
     INSTALLED.get_or_init(|| {
+        // For macOS the helper is the running app, but nobody can send it a
+        // message before it has said that it is ready, as every app does.
+        // AppKit listens as well from then on, so the function below, which
+        // takes its place, comes after it.
+        if let Some(main_thread) = MainThreadMarker::new() {
+            let app = NSApplication::sharedApplication(main_thread);
+            app.setActivationPolicy(NSApplicationActivationPolicy::Accessory);
+            // SAFETY: called once, as nothing else in the helper does it.
+            unsafe { app.finishLaunching() };
+        }
         // SAFETY: the function has the shape that macOS asks for, and stays as
         // long as the program. It takes no context.
         let status = unsafe {

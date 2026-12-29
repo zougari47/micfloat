@@ -351,9 +351,14 @@ impl Drop for Pill {
 }
 
 fn click(x: f64, y: f64) {
+    move_pointer(x, y, &[CGEventType::LeftMouseDown, CGEventType::LeftMouseUp]);
+}
+
+/// Moves the pointer there and does the rest in that place.
+fn move_pointer(x: f64, y: f64, rest: &[CGEventType]) {
     let at = CGPoint { x, y };
     let source = CGEventSource::new(CGEventSourceStateID::HIDSystemState);
-    for kind in [CGEventType::MouseMoved, CGEventType::LeftMouseDown, CGEventType::LeftMouseUp] {
+    for &kind in [CGEventType::MouseMoved].iter().chain(rest) {
         let event =
             CGEvent::new_mouse_event(source.as_deref(), kind, at, CGMouseButton::Left).unwrap();
         CGEvent::post(CGEventTapLocation::HIDEventTap, Some(&event));
@@ -393,6 +398,8 @@ fn the_pill_takes_clicks_and_leaves_the_keyboard_to_the_app_in_front() {
     assert!(pill.tells("cancel"));
     assert!(pill.tells("cancelled"));
     assert!(is_in_front(), "the end took the front from TextEdit: {}", front_app());
+    // Out of the way, or the pictures that are taken later show the cross.
+    move_pointer(2.0, place.origin.y, &[]);
     say("clicks on the pill: TESTED with a real pointer");
 }
 

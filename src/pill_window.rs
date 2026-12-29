@@ -119,6 +119,8 @@ pub struct Area {
 }
 
 impl Area {
+    // Only X11 asks this: the others tell which screen the pointer is on.
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     pub fn holds(&self, (x, y): (i32, i32)) -> bool {
         x >= self.x && x < self.x + self.width && y >= self.y && y < self.y + self.height
     }
