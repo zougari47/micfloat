@@ -1,5 +1,6 @@
-# Runs the tests of a pull request, on Linux and on Windows. Only the tests:
-# the release program is built by release.yml, when a version tag is pushed.
+# Runs the tests of a pull request, on Linux and on Windows, and builds the zip
+# for Windows, so that it can be tried on a real PC. The release program for
+# Linux is built by release.yml only, when a version tag is pushed.
 name: Tests
 
 on:
@@ -11,9 +12,13 @@ on:
       - "vendor/**"
       - "Cargo.toml"
       - "Cargo.lock"
+      - "build.rs"
       - "packaging/**"
+      - "install.ps1"
+      - "uninstall.ps1"
       - "THIRD-PARTY-LICENSES.txt"
       - ".github/workflows/test.yml"
+      - ".github/workflows/build-windows.yml"
   # While the Windows version is written there is no pull request yet. This
   # goes away before the pull request of that branch is merged.
   push:
@@ -154,3 +159,7 @@ jobs:
           name: windows-pictures
           path: pictures
           retention-days: 5
+
+  windows-zip:
+    name: Windows zip
+    uses: ./.github/workflows/build-windows.yml
