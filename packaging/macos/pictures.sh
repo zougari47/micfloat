@@ -50,12 +50,6 @@ system_profiler SPDisplaysDataType | grep -i -e resolution -e "looks like" || tr
 
 for look in light dark; do
     look $look
-    # In the second round a Settings window has just been ended, and macOS
-    # leaves the window of TextEdit grey: this picture shows it without a pill.
-    # A user clicks on the window. Here `open` does it.
-    take "before-pill-$look"
-    open -a TextEdit
-    sleep 2
     # The program names each state as it begins.
     "$program" pill 4 | while read -r state; do
         case $state in
@@ -75,6 +69,24 @@ for look in light dark; do
     done
     echo "$look: in front is $(front)"
     close_settings
+done
+
+# In one run the window of TextEdit was grey behind the pill, as if it did not
+# get the keys, after a Settings window had been ended. Each pair of pictures
+# shows whether it is grey before the pill comes or only with it.
+look light
+for round in 1 2 3 4 5; do
+    "$program" settings General &
+    sleep 4
+    close_settings
+    sleep 1
+    take "round-$round-before"
+    "$program" pill 2 | while read -r state; do
+        if [ "$state" = speaking ]; then
+            sleep 1
+            take "round-$round-pill"
+        fi
+    done
 done
 
 # A double click on the app: once with no helper, then again and again with a
