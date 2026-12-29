@@ -5,7 +5,7 @@ use std::mem;
 use std::ptr::{self, null, null_mut};
 
 use iced::window::Window;
-use iced::window::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+use iced::window::raw_window_handle::RawWindowHandle;
 use windows_sys::Win32::Foundation::{HANDLE, HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows_sys::Win32::Graphics::Dwm::{DWMWA_USE_IMMERSIVE_DARK_MODE, DwmSetWindowAttribute};
 use windows_sys::Win32::Graphics::Gdi::{

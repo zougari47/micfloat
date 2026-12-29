@@ -92,7 +92,7 @@ jobs:
       - name: Check the libraries that the program needs
         shell: pwsh
         run: |
-          $known = 'advapi32 bcrypt bcryptprimitives combase comctl32 comdlg32 crypt32 d3d11 d3d12 d3dcompiler_47 dwmapi dxgi gdi32 imm32 kernel32 ntdll ole32 oleaut32 opengl32 propsys secur32 shell32 shlwapi user32 userenv uxtheme winmm ws2_32' -split ' '
+          $known = 'advapi32 bcrypt bcryptprimitives combase comctl32 dbghelp dwmapi dxgi gdi32 imm32 kernel32 mmdevapi ntdll ole32 oleaut32 setupapi shell32 user32 uxtheme winmm ws2_32 api-ms-win-shcore-scaling-l1-1-1' -split ' '
           $studio = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -find 'VC\Tools\MSVC\*\bin\Hostx64\x64\dumpbin.exe' | Select-Object -Last 1
           $lines = & $studio /nologo /dependents "target\release\$env:PROGRAM.exe"
           $needed = @($lines | ForEach-Object { if ($_ -match '^\s+(\S+)\.dll\s*$') { $Matches[1].ToLowerInvariant() } })
