@@ -38,6 +38,8 @@ const UP: &str = "key up";
 // Places on the keyboard.
 const M: u16 = 46;
 const S: u16 = 1;
+const ONE: u16 = 18;
+const TWO: u16 = 19;
 const OPTION: u16 = 58;
 const CONTROL: u16 = 59;
 const COMMAND: u16 = 55;
@@ -372,10 +374,15 @@ fn the_pill_takes_clicks_and_leaves_the_keyboard_to_the_app_in_front() {
     if !may_type("the pill") {
         return;
     }
-    let opened = Command::new("open").args(["-a", "TextEdit"]).status().unwrap();
+    let home = Home::new("typed");
+    let page = home.0.join("typed.txt");
+    fs::write(&page, "").unwrap();
+    let opened = Command::new("open").args(["-a", "TextEdit"]).arg(&page).status().unwrap();
     assert!(opened.success());
     let is_in_front = || front_app().contains("TextEdit");
     assert!(wait_until(is_in_front), "TextEdit is not in front, but {}", front_app());
+    // The window comes a moment after the app.
+    thread::sleep(Duration::from_secs(2));
 
     let pill = Pill::start("click", "");
     assert!(pill.tells("speaking"));
@@ -385,9 +392,25 @@ fn the_pill_takes_clicks_and_leaves_the_keyboard_to_the_app_in_front() {
     if !can_press("a click on the pill") {
         return;
     }
+    // An app can be in front and still not get the keys, so the test types:
+    // once before the click and once after it, while the pill is there.
+    let mut keyboard = Keyboard::new();
+    keyboard.down(ONE);
+    keyboard.up(ONE);
     click(place.origin.x + place.size.width / 2.0, place.origin.y + place.size.height / 2.0);
     assert!(pill.tells("finish 1"), "the first click did not count");
     assert!(is_in_front(), "a click took the front from TextEdit: {}", front_app());
+    keyboard.down(TWO);
+    keyboard.up(TWO);
+    for code in [COMMAND, S] {
+        keyboard.down(code);
+    }
+    for code in [S, COMMAND] {
+        keyboard.up(code);
+    }
+    assert!(pill.place().is_some(), "the pill was gone before the keys were typed");
+    assert!(wait_until(|| read(&page) == "12"), "TextEdit has {:?}", read(&page));
+    say("typing under the pill: TESTED with real keys");
     drop(pill);
 
     // Without room around the pill the cross is at the right edge of the window.

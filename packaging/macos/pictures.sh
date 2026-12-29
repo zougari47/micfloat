@@ -50,6 +50,12 @@ system_profiler SPDisplaysDataType | grep -i -e resolution -e "looks like" || tr
 
 for look in light dark; do
     look $look
+    # In the second round a Settings window has just been ended, and macOS
+    # leaves the window of TextEdit grey: this picture shows it without a pill.
+    # A user clicks on the window. Here `open` does it.
+    take "before-pill-$look"
+    open -a TextEdit
+    sleep 2
     # The program names each state as it begins.
     "$program" pill 4 | while read -r state; do
         case $state in
