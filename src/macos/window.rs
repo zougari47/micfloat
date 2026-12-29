@@ -5,7 +5,8 @@
 use iced::window::Window;
 use iced::window::raw_window_handle::RawWindowHandle;
 use objc2::rc::Retained;
-use objc2::{Sel, sel};
+use objc2::runtime::Sel;
+use objc2::sel;
 use objc2_app_kit::{
     NSApplication, NSApplicationActivationPolicy, NSMenu, NSMenuItem, NSView,
 };
