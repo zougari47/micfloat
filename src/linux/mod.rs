@@ -141,6 +141,13 @@ pub fn config_dir() -> Option<PathBuf> {
     base_dir("XDG_CONFIG_HOME", ".config")
 }
 
+/// The files that only matter while the program runs.
+fn runtime_dir() -> io::Result<PathBuf> {
+    std::env::var_os("XDG_RUNTIME_DIR")
+        .map(PathBuf::from)
+        .ok_or_else(|| io::Error::other("XDG_RUNTIME_DIR is not set"))
+}
+
 /// Where the program remembers things between runs.
 fn state_dir() -> Option<PathBuf> {
     base_dir("XDG_STATE_HOME", ".local/state")

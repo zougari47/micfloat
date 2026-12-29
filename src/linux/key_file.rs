@@ -1,6 +1,6 @@
 //! The user's key for the online service, in a file of its own that only the
 //! user can read. It is not in the settings file, which people show to
-//! others and keep copies of.
+//! others and keep copies of. `src/macos/` uses this file as well.
 
 use std::fs::{self, OpenOptions, Permissions};
 use std::io::{self, Write};

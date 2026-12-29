@@ -4,6 +4,9 @@
 //!
 //! The lock file decides who is first. The kernel releases it however the
 //! process ends, so a socket left behind by a crash is simply replaced.
+//!
+//! `src/macos/` uses this file as well: it is plain Unix, and asks the module
+//! around it where the files go.
 
 use std::fs::File;
 use std::io::{self, Read, Write};
@@ -14,6 +17,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::Duration;
+
+use super::runtime_dir;
 
 pub enum Claim {
     /// This process does the work.
@@ -94,12 +99,6 @@ pub fn helper_file(suffix: &str) -> io::Result<PathBuf> {
     Ok(runtime_dir()?.join(format!("{HELPER}.{suffix}")))
 }
 
-fn runtime_dir() -> io::Result<PathBuf> {
-    std::env::var_os("XDG_RUNTIME_DIR")
-        .map(PathBuf::from)
-        .ok_or_else(|| io::Error::other("XDG_RUNTIME_DIR is not set"))
-}
-
 fn claim_in(dir: &Path, name: &str, words: &str) -> io::Result<Claim> {
     let socket = dir.join(format!("{name}.sock"));
     let mut tries = 0;
@@ -133,6 +132,12 @@ fn claim_in(dir: &Path, name: &str, words: &str) -> io::Result<Claim> {
 
 /// Connecting is the message. The words, if any, say more.
 fn say(socket: &Path, words: &str) -> io::Result<()> {
+    // Linux keeps the message for the other process. macOS may drop one whose
+    // sender is gone before the other process has taken it, so there this
+    // waits until it was heard.
+    if cfg!(target_os = "macos") {
+        return ask(socket, words).map(drop);
+    }
     UnixStream::connect(socket)?.write_all(words.as_bytes())
 }
 
@@ -192,7 +197,13 @@ impl Instance {
         let socket = self.socket.clone();
         let left = self.left.clone();
         thread::spawn(move || {
-            while let Ok((mut stream, _)) = listener.accept() {
+            loop {
+                let mut stream = match listener.accept() {
+                    Ok((stream, _)) => stream,
+                    // Whoever called is gone already. The next one counts.
+                    Err(error) if error.kind() == io::ErrorKind::ConnectionAborted => continue,
+                    Err(_) => return,
+                };
                 if !on_launch(read_words(&stream)) {
                     continue;
                 }
@@ -312,6 +323,19 @@ mod tests {
         drop(next);
         assert!(!socket.exists());
 
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn words_are_heard_however_late_the_other_process_listens() {
+        let dir = std::env::temp_dir().join(format!("micfloat-test-late-{}", std::process::id()));
+        std::fs::create_dir(&dir).unwrap();
+        let socket = dir.join("micfloat.sock");
+        let listener = UnixListener::bind(&socket).unwrap();
+        let said = thread::spawn(move || say(&socket, FINISH));
+        thread::sleep(Duration::from_millis(100));
+        assert_eq!(read_words(&listener.accept().unwrap().0), FINISH);
+        said.join().unwrap().unwrap();
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
