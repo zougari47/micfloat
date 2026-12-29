@@ -1,0 +1,128 @@
+# Builds the release program for macOS, packs the app and tries the installer on
+# it. release.yml publishes the archive, and test.yml calls this so that every
+# pull request gives an app to try.
+name: Build for macOS
+
+on:
+  workflow_call:
+    inputs:
+      release:
+        description: Build for a release, with the tests and without a cache
+        type: boolean
+        default: false
+    outputs:
+      archive:
+        description: The name of the archive without its end, which is also the name of the artifact
+        value: ${{ jobs.build.outputs.archive }}
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  # The archive is called PROGRAM-<version>-TARGET.tar.gz. install.sh has the
+  # same name at its top: change both together.
+  PROGRAM: micfloat
+  TARGET: aarch64-macos
+
+jobs:
+  build:
+    name: Build and try the installer
+    # A Mac with Apple Silicon.
+    runs-on: macos-15
+    timeout-minutes: 90
+    outputs:
+      archive: ${{ steps.names.outputs.archive }}
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Name the archive
+        id: names
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
+          test -n "$version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "archive=$PROGRAM-$version-$TARGET" >> "$GITHUB_OUTPUT"
+
+      - name: Install Rust
+        id: rust
+        run: |
+          rustup toolchain install stable --profile minimal --no-self-update
+          rustup default stable
+          echo "version=$(rustc --version | cut -d ' ' -f 2)" >> "$GITHUB_OUTPUT"
+
+      # A release is built from nothing.
+      - name: Reuse the compiled dependencies of an earlier run
+        if: ${{ !inputs.release }}
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            target
+          key: release-${{ runner.os }}-rust-${{ steps.rust.outputs.version }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: |
+            release-${{ runner.os }}-rust-${{ steps.rust.outputs.version }}-
+
+      # For a pull request, test.yml runs them.
+      - name: Run the tests
+        if: ${{ inputs.release }}
+        run: cargo test --locked
+
+      - name: Build the release program
+        run: cargo build --release --locked
+
+      # Everything in these two folders is a part of macOS. A library of
+      # Homebrew must not come in unseen.
+      - name: Check the libraries that the program needs
+        run: |
+          otool -L "target/release/$PROGRAM"
+          needed=$(otool -L "target/release/$PROGRAM" | sed 1d | awk '{ print $1 }')
+          test -n "$needed"
+          if echo "$needed" | grep -v -e '^/usr/lib/' -e '^/System/Library/Frameworks/'; then
+            echo "::error::The libraries above are not a part of macOS."
+            exit 1
+          fi
+
+      # The signature is in the program and in a folder of the app, so tar keeps
+      # it. COPYFILE_DISABLE leaves out the files "._name" of the Mac's tar.
+      - name: Pack the archive
+        env:
+          ARCHIVE: ${{ steps.names.outputs.archive }}
+          VERSION: ${{ steps.names.outputs.version }}
+          COPYFILE_DISABLE: "1"
+        run: |
+          mkdir -p "dist/$ARCHIVE"
+          packaging/macos/build-app.sh "target/release/$PROGRAM" "$VERSION" "dist/$ARCHIVE"
+          cp install.sh uninstall.sh LICENSE THIRD-PARTY-LICENSES.txt README.md "dist/$ARCHIVE/"
+          chmod 755 "dist/$ARCHIVE/install.sh" "dist/$ARCHIVE/uninstall.sh"
+          tar -C dist --uid 0 --gid 0 --numeric-owner -czf "dist/$ARCHIVE.tar.gz" "$ARCHIVE"
+          rm -r "dist/$ARCHIVE"
+          tar -tvzf "dist/$ARCHIVE.tar.gz"
+          mkdir "$RUNNER_TEMP/unpacked"
+          tar -C "$RUNNER_TEMP/unpacked" -xzf "dist/$ARCHIVE.tar.gz"
+          codesign --verify --strict --verbose=2 "$RUNNER_TEMP/unpacked/$ARCHIVE/MicFloat.app"
+
+      # Both ways of install.sh, updates, releases that have to be refused and
+      # uninstall.sh.
+      - name: Try the installer on the archive
+        timeout-minutes: 20
+        env:
+          ARCHIVE: ${{ steps.names.outputs.archive }}
+        run: packaging/macos/try-installer.sh "dist/$ARCHIVE.tar.gz"
+
+      # Also when the trial failed, to look at what is in it. release.yml
+      # publishes only when all of this has passed.
+      - name: Keep the archive
+        if: ${{ !cancelled() && hashFiles('dist/*.tar.gz') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.names.outputs.archive }}
+          path: dist/*.tar.gz
+          if-no-files-found: error
+          retention-days: 30

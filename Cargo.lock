@@ -1872,6 +1872,7 @@ dependencies = [
 name = "micfloat"
 version = "1.0.0"
 dependencies = [
+ "block2 0.5.1",
  "cpal",
  "dbus",
  "fontdb",
@@ -1880,6 +1881,11 @@ dependencies = [
  "iced_graphics",
  "iced_layershell",
  "libc",
+ "objc2 0.5.3",
+ "objc2-app-kit",
+ "objc2-core-foundation",
+ "objc2-core-graphics",
+ "objc2-foundation 0.2.2",
  "serde",
  "serde_json",
  "sha2",

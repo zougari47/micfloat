@@ -1,5 +1,6 @@
 #!/bin/sh
-# Installs MicFloat for the current user. It needs no sudo.
+# Installs MicFloat for the current user, on Linux or on a Mac. It needs no
+# sudo.
 #
 #   From an unpacked release archive:   sh install.sh
 #   From anywhere, with one line:
@@ -11,18 +12,26 @@ set -eu
 
 # ---------------------------------------------------------------------------
 # Names. The release workflow builds the same file names: see "env:" at the
-# top of .github/workflows/release.yml. Change both together.
+# top of .github/workflows/release.yml, and of build-macos.yml for the Mac.
+# Change both together.
 # ---------------------------------------------------------------------------
 REPO="zougari47/micfloat"
 PROGRAM="micfloat"
 APP_ID="com.alpha.micfloat"
 # A release holds micfloat-<version>-x86_64-linux.tar.gz and SHA256SUMS. It
-# also holds a .deb and a .rpm, which this script does not use.
+# also holds a .deb and a .rpm, which this script does not use. The archive
+# for the Mac is micfloat-<version>-aarch64-macos.tar.gz.
 TARGET="x86_64-linux"
+MAC_TARGET="aarch64-macos"
 CHECKSUMS="SHA256SUMS"
+# The app for the Mac, and the program inside it.
+MAC_APP="MicFloat.app"
+MAC_PROGRAM="Contents/MacOS/micfloat"
 # The oldest C library that a released program runs on. The release is built
 # on Ubuntu 22.04, which has this one.
 MIN_GLIBC="2.35"
+# The oldest macOS that the app runs on, as its Info.plist says too.
+MIN_MACOS="11"
 
 say() { printf '%s\n' "$*"; }
 warn() { printf 'Warning: %s\n' "$*" >&2; }
@@ -34,14 +43,16 @@ die() {
 usage() {
     cat <<EOF
 Installs MicFloat for you (no sudo): the program goes to ~/.local/bin and
-MicFloat appears in the app menu. Your settings and speech models are never
-touched.
+MicFloat appears in the app menu. On a Mac, MicFloat.app goes to
+~/Applications, and ~/.local/bin gets the command micfloat. Your settings and
+speech models are never touched.
 
 Usage: sh install.sh [options] [version]
 
   version         install this release, for example 1.0.0, instead of the
                   latest one (only when the script downloads the program)
-  --prefix DIR    put the program in DIR/bin (default: ~/.local)
+  --prefix DIR    put the program in DIR/bin (default: ~/.local), on a Mac
+                  also the app in DIR/Applications
   --force         install for root as well
   -h, --help      show this text
 
@@ -108,17 +119,36 @@ tell_about_desktop() {
 # The machine
 # ---------------------------------------------------------------------------
 check_system() {
-    system=$(uname -s)
-    [ "$system" = Linux ] || die "MicFloat works on Linux only for now. This system is $system."
+    SYSTEM=$(uname -s)
     machine=$(uname -m)
-    case $machine in
-        x86_64 | amd64) ;;
-        *) die "MicFloat is built for 64-bit Intel and AMD PCs (x86_64) only for now. This PC is $machine." ;;
+    case $SYSTEM in
+        Linux)
+            case $machine in
+                x86_64 | amd64) ;;
+                *) die "MicFloat is built for 64-bit Intel and AMD PCs (x86_64) only for now. This PC is $machine." ;;
+            esac
+            ;;
+        Darwin) check_mac ;;
+        *) die "This script installs MicFloat on Linux and on a Mac only. This system is $SYSTEM." ;;
     esac
     [ -n "${HOME:-}" ] || die "HOME is not set, so there is no place to install to."
     if [ "$(id -u)" = 0 ] && [ "$FORCE" != 1 ]; then
         die "Do not run this as root or with sudo: MicFloat installs into your own home folder. (--force installs it for root.)"
     fi
+}
+
+check_mac() {
+    TARGET=$MAC_TARGET
+    # A terminal that runs under Rosetta is told x86_64 on Apple Silicon too.
+    if [ "$machine" != arm64 ] && [ "$(sysctl -n hw.optional.arm64 2>/dev/null || true)" != 1 ]; then
+        die "MicFloat is built for Macs with Apple Silicon (M1 or newer) only. This Mac has an Intel processor."
+    fi
+    macos=$(sw_vers -productVersion)
+    major=${macos%%.*}
+    case $major in
+        *[!0-9]* | "") die "Could not find out which macOS this is." ;;
+    esac
+    [ "$major" -ge "$MIN_MACOS" ] || die "MicFloat needs macOS $MIN_MACOS or newer. This is macOS $macos."
 }
 
 # A released program needs a C library that is new enough.
@@ -227,9 +257,17 @@ set_paths() {
     PREFIX=${PREFIX:-$HOME/.local}
     case $PREFIX in
         /*) ;;
-        *) die "The folder given with --prefix has to be a full path, like /home/you/.local." ;;
+        *) die "The folder given with --prefix has to be a full path, like $HOME/.local." ;;
     esac
     BIN_DIR="$PREFIX/bin"
+    if [ "$SYSTEM" = Darwin ]; then
+        COMMAND="$BIN_DIR/$PROGRAM"
+        APPS_DIR="$PREFIX/Applications"
+        [ "$PREFIX" != "$HOME/.local" ] || APPS_DIR="$HOME/Applications"
+        APP="$APPS_DIR/$MAC_APP"
+        BIN="$APP/$MAC_PROGRAM"
+        return 0
+    fi
     BIN="$BIN_DIR/$PROGRAM"
     DATA_HOME=$(xdg_dir "${XDG_DATA_HOME:-}" "$HOME/.local/share")
     APPS_DIR="$DATA_HOME/applications"
@@ -245,7 +283,14 @@ WORK=""
 NEW_BIN=""
 NEW_DESKTOP=""
 NEW_ICON=""
+NEW_APP=""
+OLD_APP=""
 cleanup() {
+    # An update of the app on a Mac that was stopped half way.
+    if [ -n "$OLD_APP" ] && [ -e "$OLD_APP" ]; then
+        if [ -e "$APP" ]; then rm -rf "$OLD_APP"; else mv "$OLD_APP" "$APP"; fi
+    fi
+    [ -z "$NEW_APP" ] || rm -rf "$NEW_APP"
     [ -z "$WORK" ] || rm -rf "$WORK"
     [ -z "$NEW_BIN" ] || rm -f "$NEW_BIN"
     [ -z "$NEW_DESKTOP" ] || rm -f "$NEW_DESKTOP"
@@ -336,10 +381,32 @@ download_release() {
     mkdir "$WORK/unpacked"
     tar -xzf "$WORK/$archive" -C "$WORK/unpacked" || die "Could not unpack the download."
     SRC_DIR="$WORK/unpacked/${archive%.tar.gz}"
-    if [ ! -f "$SRC_DIR/$PROGRAM" ] || [ ! -f "$SRC_DIR/$APP_ID.desktop" ] || [ ! -f "$SRC_DIR/$APP_ID.svg" ]; then
-        die "The download does not hold what it should. Nothing was installed."
+    if [ "$SYSTEM" = Darwin ]; then
+        set -- "$MAC_APP/$MAC_PROGRAM"
+    else
+        set -- "$PROGRAM" "$APP_ID.desktop" "$APP_ID.svg"
     fi
+    for file in "$@"; do
+        [ -f "$SRC_DIR/$file" ] || die "The download does not hold what it should. Nothing was installed."
+    done
 }
+
+# The version in the name of an unpacked release archive.
+version_of_folder() {
+    case ${1##*/} in
+        "$PROGRAM"-*-"$TARGET")
+            found=${1##*/"$PROGRAM"-}
+            say "${found%-"$TARGET"}"
+            ;;
+    esac
+    return 0
+}
+
+version_of_source() {
+    sed -n 's/^version = "\(.*\)"$/\1/p' "$1/Cargo.toml" | head -n 1
+}
+
+NOT_BUILT="This is the source folder and the program is not built yet. Build it with 'cargo build --release', or use the one-line install from the README."
 
 # Sets SRC_PROGRAM, SRC_DESKTOP and SRC_ICON: the files next to this script, or a
 # download.
@@ -348,13 +415,7 @@ find_files() {
     if [ -n "$here" ] && [ -f "$here/$PROGRAM" ] && [ -f "$here/$APP_ID.desktop" ] && [ -f "$here/$APP_ID.svg" ]; then
         # An unpacked release archive.
         [ -z "$VERSION" ] || warn "Installing the files next to this script. The version you asked for ($VERSION) is not used."
-        VERSION=""
-        case ${here##*/} in
-            "$PROGRAM"-*-"$TARGET")
-                VERSION=${here##*/"$PROGRAM"-}
-                VERSION=${VERSION%-"$TARGET"}
-                ;;
-        esac
+        VERSION=$(version_of_folder "$here")
         check_glibc
         say "Installing the files next to this script."
         SRC_PROGRAM="$here/$PROGRAM"
@@ -362,9 +423,8 @@ find_files() {
         SRC_ICON="$here/$APP_ID.svg"
     elif [ -n "$here" ] && [ -f "$here/Cargo.toml" ] && [ -f "$here/packaging/linux/$APP_ID.desktop" ]; then
         # The source folder: the program that was built here.
-        [ -f "$here/target/release/$PROGRAM" ] ||
-            die "This is the source folder and the program is not built yet. Build it with 'cargo build --release', or use the one-line install from the README."
-        VERSION=$(sed -n 's/^version = "\(.*\)"$/\1/p' "$here/Cargo.toml" | head -n 1)
+        [ -f "$here/target/release/$PROGRAM" ] || die "$NOT_BUILT"
+        VERSION=$(version_of_source "$here")
         say "Installing the program built in this folder (target/release/$PROGRAM)."
         SRC_PROGRAM="$here/target/release/$PROGRAM"
         SRC_DESKTOP="$here/packaging/linux/$APP_ID.desktop"
@@ -520,6 +580,182 @@ tell_about_package() {
     fi
 }
 
+# ---------------------------------------------------------------------------
+# The Mac. "open" starts the helper as the app, so that macOS counts its
+# permissions as those of MicFloat and not of the terminal. What a browser
+# downloads has a mark, and macOS starts such an app only when the user has
+# allowed it. The mark stays, and this script then starts nothing.
+# ---------------------------------------------------------------------------
+# Sets SRC_APP: the app next to this script, a built one, or a download.
+find_app() {
+    here=$(script_dir)
+    if [ -n "$here" ] && [ -d "$here/$MAC_APP" ]; then
+        [ -z "$VERSION" ] || warn "Installing the app next to this script. The version you asked for ($VERSION) is not used."
+        VERSION=$(version_of_folder "$here")
+        say "Installing the app next to this script."
+        SRC_APP="$here/$MAC_APP"
+    elif [ -n "$here" ] && [ -f "$here/Cargo.toml" ] && [ -f "$here/packaging/macos/build-app.sh" ]; then
+        [ -f "$here/target/release/$PROGRAM" ] || die "$NOT_BUILT"
+        VERSION=$(version_of_source "$here")
+        say "Installing the program built in this folder (target/release/$PROGRAM)."
+        WORK=$(mktemp -d "${TMPDIR:-/tmp}/micfloat-install.XXXXXX")
+        sh "$here/packaging/macos/build-app.sh" "$here/target/release/$PROGRAM" "$VERSION" "$WORK" >/dev/null ||
+            die "Could not make the app."
+        SRC_APP="$WORK/$MAC_APP"
+    else
+        download_release
+        SRC_APP="$SRC_DIR/$MAC_APP"
+    fi
+}
+
+is_marked() {
+    xattr -p com.apple.quarantine "$1" >/dev/null 2>&1
+}
+
+# Asks the program only if there is such a process: macOS may not have allowed
+# the app yet, and would show its warning.
+mac_helper_runs() {
+    ps -xww -o args= | grep -q '/MicFloat\.app/Contents/MacOS/micfloat helper$' && helper_runs "$BIN"
+}
+
+stop_mac_helper() {
+    "$BIN" helper stop >/dev/null 2>&1 || true
+    tries=0
+    while mac_helper_runs; do
+        [ "$tries" -lt 10 ] || return 1
+        sleep 1
+        tries=$((tries + 1))
+    done
+}
+
+start_mac_helper() {
+    open -g -n "$APP" --args helper >/dev/null 2>&1 || return 1
+    tries=0
+    until mac_helper_runs; do
+        [ "$tries" -lt 15 ] || return 1
+        sleep 1
+        tries=$((tries + 1))
+    done
+}
+
+# Puts the old app back after an update that failed, and says why it failed.
+undo_update() {
+    if [ -e "$OLD_APP" ]; then
+        if [ -e "$APP" ]; then
+            "$BIN" helper stop >/dev/null 2>&1 || true
+            mv "$APP" "$NEW_APP" || die "The update failed: $1 The new app is in place."
+        fi
+        mv "$OLD_APP" "$APP" || die "The update failed: $1 The old app could not be put back. Run the installer again."
+    fi
+    if [ "$had_helper" = 1 ]; then
+        start_mac_helper || warn "The shortcut helper does not start. Open MicFloat to start it."
+    fi
+    die "The update failed: $1 The old app is in its place again."
+}
+
+install_app() {
+    if [ -e "$APP" ] && [ ! -d "$APP" ]; then
+        die "$APP is not an app. Move it away and try again."
+    fi
+    mkdir -p "$APPS_DIR"
+    if [ -d "$APP" ] && diff -r "$SRC_APP" "$APP" >/dev/null 2>&1; then
+        say "Already up to date: $APP"
+        return 0
+    fi
+    # A whole new app under another name comes first. Until it has been
+    # tried, the old one stays as it is.
+    NEW_APP="$APPS_DIR/.MicFloat.new.$$"
+    cp -R "$SRC_APP" "$NEW_APP" || die "Could not copy the app to $APPS_DIR. Nothing was installed."
+    codesign --verify --strict "$NEW_APP" >/dev/null 2>&1 ||
+        die "The app is damaged: its signature does not fit. Nothing was installed."
+    if is_marked "$NEW_APP"; then
+        MARKED=1
+    else
+        # No helper answers with 1.
+        answer=0
+        "$NEW_APP/$MAC_PROGRAM" helper status >/dev/null 2>&1 || answer=$?
+        [ "$answer" -le 1 ] || die "The program does not run on this Mac. Nothing was installed."
+    fi
+
+    if [ ! -d "$APP" ]; then
+        mv "$NEW_APP" "$APP"
+        say "Installed: $APP"
+        return 0
+    fi
+    had_helper=0
+    if mac_helper_runs; then
+        had_helper=1
+        stop_mac_helper || die "The shortcut helper does not stop. Nothing was changed."
+    fi
+    # Both names are in one folder, so each step is one rename.
+    OLD_APP="$APPS_DIR/.MicFloat.old.$$"
+    mv "$APP" "$OLD_APP" ||
+        undo_update "macOS did not let this terminal change the app (System Settings, Privacy & Security, App Management)."
+    mv "$NEW_APP" "$APP" || undo_update "The new app could not be put in its place."
+    if [ "$had_helper" = 1 ] && [ "$MARKED" = 0 ]; then
+        start_mac_helper || undo_update "The new shortcut helper does not start."
+    fi
+    rm -rf "$OLD_APP"
+    # The program notes that macOS has asked about Accessibility. For macOS
+    # the new app is another one, so it may ask again.
+    rm -f "$HOME/Library/Application Support/micfloat/paste-question"
+    say "Replaced: $APP"
+    if [ "$had_helper" = 1 ]; then
+        if [ "$MARKED" = 0 ]; then
+            say "Started the shortcut helper again, with the new program."
+        else
+            say "Stopped the shortcut helper. Open MicFloat once to start it again."
+        fi
+    fi
+}
+
+# The command for the terminal. Not a link: started through one, the program
+# would not know that it belongs to the app. uninstall.sh knows the file by its
+# second line.
+install_command() {
+    if [ -e "$COMMAND" ] || [ -L "$COMMAND" ]; then
+        if [ ! -f "$COMMAND" ] || ! grep -q '^# Starts MicFloat\.app\.' "$COMMAND"; then
+            warn "$COMMAND is there already and is not from this installer. It stays as it is."
+            return 0
+        fi
+    fi
+    mkdir -p "$BIN_DIR"
+    NEW_BIN="$BIN_DIR/.$PROGRAM.new.$$"
+    quoted=$(printf '%s' "$BIN" | sed "s/'/'\\\\''/g")
+    {
+        say '#!/bin/sh'
+        say '# Starts MicFloat.app. The installer of MicFloat wrote this file.'
+        say "exec '$quoted' \"\$@\""
+    } >"$NEW_BIN"
+    chmod 755 "$NEW_BIN"
+    mv -f "$NEW_BIN" "$COMMAND"
+    NEW_BIN=""
+    say "Installed: $COMMAND"
+    case ":${PATH:-}:" in
+        *":$BIN_DIR:"*) ;;
+        *)
+            say "For the command '$PROGRAM' in a terminal, add this line to ~/.zshrc and open a new terminal:"
+            say "  export PATH=\"$BIN_DIR:\$PATH\""
+            ;;
+    esac
+}
+
+install_on_mac() {
+    MARKED=0
+    find_app
+    install_app
+    install_command
+
+    say ""
+    say "MicFloat${VERSION:+ $VERSION} is installed."
+    if [ "$MARKED" = 1 ]; then
+        say "It came through a browser, and Apple does not know who made it, so macOS blocks it at first. If you trust it: open it, then allow it in System Settings, Privacy & Security, with \"Open Anyway\"."
+    fi
+    say "Next: open MicFloat from $APPS_DIR, choose a model, then hold Control+Option+M and speak."
+    say "macOS asks whether MicFloat may use the microphone, and Accessibility, which it needs to paste. It may ask again after an update."
+}
+
+# ---------------------------------------------------------------------------
 main() {
     VERSION=${MICFLOAT_VERSION:-}
     PREFIX=${MICFLOAT_PREFIX:-}
@@ -549,10 +785,15 @@ main() {
 
     say "MicFloat installer"
     check_system
-    tell_about_desktop
+    [ "$SYSTEM" = Darwin ] || tell_about_desktop
     set_paths
     trap cleanup EXIT
     trap 'exit 1' HUP INT TERM
+
+    if [ "$SYSTEM" = Darwin ]; then
+        install_on_mac
+        return 0
+    fi
 
     find_files
     check_libraries "$SRC_PROGRAM"

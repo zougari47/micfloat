@@ -1,6 +1,7 @@
 //! The log file: where messages go when there is no terminal to print them in,
-//! which is how MicFloat runs from the Start menu, at login and for a
-//! dictation.
+//! which is how MicFloat runs from the menu of the system, at login and for a
+//! dictation. `src/macos/` uses this file as well: what only one system can do
+//! is in the `console.rs` next to its `mod.rs`.
 //!
 //! The file never holds what the user says, nor their key. The messages of
 //! the program have neither in them, and of a crash only the place is noted:
@@ -8,17 +9,14 @@
 
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
-use std::os::windows::io::IntoRawHandle;
 use std::panic::PanicHookInfo;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use windows_sys::Win32::Foundation::SYSTEMTIME;
-use windows_sys::Win32::System::Console::{STD_ERROR_HANDLE, SetStdHandle};
-use windows_sys::Win32::System::SystemInformation::GetLocalTime;
+use super::console;
 
-/// The names of the files, next to the speech models.
-const NAME: &str = "micfloat.log";
+/// The names of the files.
+pub const NAME: &str = "micfloat.log";
 const OLD_NAME: &str = "micfloat.old.log";
 /// How many bytes the file may have when a program starts. With more, it
 /// becomes the old one, and a new one begins.
@@ -26,7 +24,9 @@ const LARGE: u64 = 256 * 1024;
 
 static IS_ON: AtomicBool = AtomicBool::new(false);
 
-/// Whether the messages of this program go to the log file.
+/// Whether the messages of this program go to the log file. macOS finds it out
+/// in another way.
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 pub fn is_on() -> bool {
     IS_ON.load(Ordering::Relaxed)
 }
@@ -34,20 +34,19 @@ pub fn is_on() -> bool {
 /// Sends all messages of this program to the log file from now on. Without a
 /// place for the file they are lost, which is no reason to stop.
 pub fn start() {
-    let Some(dir) = super::data_dir() else { return };
+    let Some(dir) = super::log_dir() else { return };
     let arguments: Vec<String> = std::env::args_os()
         .skip(1)
         .map(|argument| argument.to_string_lossy().into_owned())
         .collect();
     let begin = || {
-        let mut log = open(&dir.join("micfloat"), LARGE)?;
+        let mut log = open(&dir, LARGE)?;
         let version = env!("CARGO_PKG_VERSION");
-        writeln!(log, "--- {} MicFloat {version}, {}", now(), role(&arguments))?;
+        writeln!(log, "--- {} MicFloat {version}, {}", console::now(), role(&arguments))?;
         io::Result::Ok(log)
     };
     let Ok(log) = begin() else { return };
-    // SAFETY: the handle is open, and stays so until the end.
-    if unsafe { SetStdHandle(STD_ERROR_HANDLE, log.into_raw_handle()) } == 0 {
+    if !console::send_messages_to(log) {
         return;
     }
     IS_ON.store(true, Ordering::Relaxed);
@@ -80,15 +79,6 @@ fn role(arguments: &[String]) -> &'static str {
         Some("helper") => "word to the helper",
         Some(_) => "other",
     }
-}
-
-/// The time on the user's clock.
-fn now() -> String {
-    let mut now = SYSTEMTIME::default();
-    // SAFETY: the call only writes to `now`.
-    unsafe { GetLocalTime(&mut now) };
-    let SYSTEMTIME { wYear, wMonth, wDay, wHour, wMinute, wSecond, .. } = now;
-    format!("{wYear}-{wMonth:02}-{wDay:02} {wHour:02}:{wMinute:02}:{wSecond:02}")
 }
 
 /// Where the program crashed. The reason only if it is a fixed text of the

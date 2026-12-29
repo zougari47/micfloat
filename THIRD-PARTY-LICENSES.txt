@@ -1,6 +1,6 @@
 MicFloat is under the MIT licence: see LICENSE. The program also holds the
 work of others, listed here. Their licences follow the list. Some of it is
-only in the program for Linux, or only in the one for Windows.
+only in the program for one of Linux, Windows and macOS.
 
 - Silero VAD: MIT
 - ONNX Runtime 1.28.2: MIT
@@ -25,8 +25,11 @@ only in the program for Linux, or only in the one for Windows.
 - arrayvec 0.7.9: MIT OR Apache-2.0
 - as-raw-xcb-connection 1.0.1: MIT OR Apache-2.0
 - base64 0.22.1: MIT OR Apache-2.0
+- bitflags 1.3.2: MIT/Apache-2.0
 - bitflags 2.13.2: MIT OR Apache-2.0
 - block-buffer 0.12.3: MIT OR Apache-2.0
+- block2 0.5.1: MIT
+- block2 0.6.2: MIT
 - bytemuck 1.25.2: Zlib OR Apache-2.0 OR MIT
 - bytemuck_derive 1.12.1: Zlib OR Apache-2.0 OR MIT
 - bytes 1.12.2: MIT
@@ -36,10 +39,16 @@ only in the program for Linux, or only in the one for Windows.
 - calloop-wayland-source 0.4.2: MIT
 - cfg-if 1.0.5: MIT OR Apache-2.0
 - clipboard-win 5.5.0: BSL-1.0
+- clipboard_macos 0.1.1: Apache-2.0
 - clipboard_wayland 0.2.2: Apache-2.0
 - clipboard_x11 0.4.3: MIT
 - const-oid 0.10.3: Apache-2.0 OR MIT
+- core-foundation 0.9.4: MIT OR Apache-2.0
+- core-foundation-sys 0.8.7: MIT OR Apache-2.0
+- core-graphics 0.23.2: MIT OR Apache-2.0
+- core-graphics-types 0.1.3: MIT OR Apache-2.0
 - core_maths 0.1.1: MIT
+- coreaudio-rs 0.14.2: MIT/Apache-2.0
 - cosmic-text 0.15.0: MIT OR Apache-2.0
 - cpal 0.18.2: Apache-2.0
 - cpufeatures 0.3.2: MIT OR Apache-2.0
@@ -52,6 +61,8 @@ only in the program for Linux, or only in the one for Windows.
 - dasp_sample 0.11.0: MIT OR Apache-2.0
 - dbus 0.9.12: Apache-2.0/MIT
 - digest 0.11.3: MIT OR Apache-2.0
+- dispatch 0.2.0: MIT
+- dispatch2 0.3.1: Zlib OR Apache-2.0 OR MIT
 - displaydoc 0.2.7: MIT OR Apache-2.0
 - dlib 0.5.3: MIT
 - downcast-rs 1.2.1: MIT/Apache-2.0
@@ -67,6 +78,9 @@ only in the program for Linux, or only in the one for Windows.
 - font-types 0.12.7: MIT OR Apache-2.0
 - fontconfig-parser 0.5.9: MIT
 - fontdb 0.23.0: MIT
+- foreign-types 0.5.0: MIT/Apache-2.0
+- foreign-types-macros 0.2.4: MIT/Apache-2.0
+- foreign-types-shared 0.3.1: MIT/Apache-2.0
 - form_urlencoded 1.2.3: MIT OR Apache-2.0
 - futures 0.3.34: MIT OR Apache-2.0
 - futures-channel 0.3.34: MIT OR Apache-2.0
@@ -125,11 +139,25 @@ only in the program for Linux, or only in the one for Windows.
 - log 0.4.35: MIT OR Apache-2.0
 - lyon_geom 1.0.20: MIT OR Apache-2.0
 - lyon_path 1.0.19: MIT OR Apache-2.0
+- mach2 0.6.0: BSD-2-Clause OR MIT OR Apache-2.0
 - manyhow 0.11.4: MIT OR Apache-2.0
 - manyhow-macros 0.11.4: MIT OR Apache-2.0
 - memchr 2.8.4: Unlicense OR MIT
 - memmap2 0.9.12: MIT OR Apache-2.0
 - num-traits 0.2.19: MIT OR Apache-2.0
+- objc-sys 0.3.5: MIT
+- objc2 0.5.3: MIT
+- objc2 0.6.5: MIT
+- objc2-app-kit 0.2.2: MIT
+- objc2-audio-toolbox 0.3.2: Zlib OR Apache-2.0 OR MIT
+- objc2-core-audio 0.3.2: Zlib OR Apache-2.0 OR MIT
+- objc2-core-audio-types 0.3.2: Zlib OR Apache-2.0 OR MIT
+- objc2-core-foundation 0.3.2: Zlib OR Apache-2.0 OR MIT
+- objc2-core-graphics 0.3.2: Zlib OR Apache-2.0 OR MIT
+- objc2-encode 4.1.0: MIT
+- objc2-foundation 0.2.2: MIT
+- objc2-foundation 0.3.2: MIT
+- objc2-quartz-core 0.3.2: Zlib OR Apache-2.0 OR MIT
 - once_cell 1.21.4: MIT OR Apache-2.0
 - owned_ttf_parser 0.25.3: Apache-2.0
 - percent-encoding 2.3.2: MIT OR Apache-2.0
@@ -6449,7 +6477,7 @@ Redistribution and use in source and binary forms, with or without modification,
 THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ==============================================================================
-For: kaldi-native-fbank 1.23.3, kaldi-decoder 0.6.5, simple-sentencepiece 0.7, ahash 0.8.17, arrayvec 0.7.9, as-raw-xcb-connection 1.0.1, base64 0.22.1, bitflags 2.13.2, block-buffer 0.12.3, bytemuck 1.25.2, bytemuck_derive 1.12.1, cfg-if 1.0.5, const-oid 0.10.3, cpal 0.18.2, cpufeatures 0.3.2, crypto-common 0.2.2, ctor-lite 0.1.2, digest 0.11.3, displaydoc 0.2.7, downcast-rs 1.2.1, euclid 0.22.14, fastrand 2.5.0, fnv 1.0.7, form_urlencoded 1.2.3, gethostname 1.1.0, hybrid-array 0.4.16, idna 1.1.0, idna_adapter 1.2.2, keyboard-types 0.8.3, kurbo 0.10.4, linux-raw-sys 0.12.1, linux-raw-sys 0.4.15, log 0.4.35, num-traits 0.2.19, once_cell 1.21.4, percent-encoding 2.3.2, polling 3.12.0, roxmltree 0.21.3, rustc-hash 1.1.0, rustix 0.38.44, rustix 1.1.7, rustls 0.23.49, scoped-tls 1.0.1, self_cell 1.3.0, sha2 0.11.3, sherpa-onnx 2.0.4, sherpa-onnx-sys 2.0.4, smallvec 1.16.7, smol_str 0.2.2, smol_str 0.3.7, stable_deref_trait 1.2.1, swash 0.2.11, sys-locale 0.3.2, tempfile 3.27.0, tinyvec 1.13.3, ttf-parser 0.25.1, unicode-bidi 0.3.18, unicode-linebreak 0.1.5, unicode-segmentation 1.14.0, ureq 2.12.1, url 2.5.9, utf8_iter 1.1.0, utf_types 1.0.0, x11rb 0.13.2, x11rb-protocol 0.13.2, yazi 0.2.2, zeno 0.3.3, zeroize 1.9.2
+For: kaldi-native-fbank 1.23.3, kaldi-decoder 0.6.5, simple-sentencepiece 0.7, ahash 0.8.17, arrayvec 0.7.9, as-raw-xcb-connection 1.0.1, base64 0.22.1, bitflags 1.3.2, bitflags 2.13.2, block-buffer 0.12.3, bytemuck 1.25.2, bytemuck_derive 1.12.1, cfg-if 1.0.5, const-oid 0.10.3, core-foundation 0.9.4, core-foundation-sys 0.8.7, core-graphics 0.23.2, core-graphics-types 0.1.3, coreaudio-rs 0.14.2, cpal 0.18.2, cpufeatures 0.3.2, crypto-common 0.2.2, ctor-lite 0.1.2, digest 0.11.3, displaydoc 0.2.7, downcast-rs 1.2.1, euclid 0.22.14, fastrand 2.5.0, fnv 1.0.7, form_urlencoded 1.2.3, gethostname 1.1.0, hybrid-array 0.4.16, idna 1.1.0, idna_adapter 1.2.2, keyboard-types 0.8.3, kurbo 0.10.4, linux-raw-sys 0.12.1, linux-raw-sys 0.4.15, log 0.4.35, num-traits 0.2.19, once_cell 1.21.4, percent-encoding 2.3.2, polling 3.12.0, roxmltree 0.21.3, rustc-hash 1.1.0, rustix 0.38.44, rustix 1.1.7, rustls 0.23.49, scoped-tls 1.0.1, self_cell 1.3.0, sha2 0.11.3, sherpa-onnx 2.0.4, sherpa-onnx-sys 2.0.4, smallvec 1.16.7, smol_str 0.2.2, smol_str 0.3.7, stable_deref_trait 1.2.1, swash 0.2.11, sys-locale 0.3.2, tempfile 3.27.0, tinyvec 1.13.3, ttf-parser 0.25.1, unicode-bidi 0.3.18, unicode-linebreak 0.1.5, unicode-segmentation 1.14.0, ureq 2.12.1, url 2.5.9, utf8_iter 1.1.0, utf_types 1.0.0, x11rb 0.13.2, x11rb-protocol 0.13.2, yazi 0.2.2, zeno 0.3.3, zeroize 1.9.2
 ==============================================================================
 
                                  Apache License
@@ -7461,7 +7489,7 @@ Exhibit B - "Incompatible With Secondary Licenses" Notice
   defined by the Mozilla Public License, v. 2.0.
 
 ==============================================================================
-For: ab_glyph 0.2.33, ab_glyph_rasterizer 0.1.10, alsa 0.11.0, half 2.7.1, itoa 1.0.19, libc 0.2.192, linebender_resource_handle 0.1.1, owned_ttf_parser 0.25.3, pin-project-lite 0.2.19, proc-macro2 1.0.107, quote 1.0.47, raw-window-handle 0.6.2, rustc-hash 2.1.5, serde 1.0.230, serde_core 1.0.230, serde_derive 1.0.230, serde_json 1.0.157, syn 2.0.119, syn 3.0.10, thiserror 1.0.69, thiserror 2.0.21, thiserror-impl 1.0.69, thiserror-impl 2.0.21, tiny-xlib 0.2.4, unicode-ident 1.0.27
+For: ab_glyph 0.2.33, ab_glyph_rasterizer 0.1.10, alsa 0.11.0, half 2.7.1, itoa 1.0.19, libc 0.2.192, linebender_resource_handle 0.1.1, mach2 0.6.0, owned_ttf_parser 0.25.3, pin-project-lite 0.2.19, proc-macro2 1.0.107, quote 1.0.47, raw-window-handle 0.6.2, rustc-hash 2.1.5, serde 1.0.230, serde_core 1.0.230, serde_derive 1.0.230, serde_json 1.0.157, syn 2.0.119, syn 3.0.10, thiserror 1.0.69, thiserror 2.0.21, thiserror-impl 1.0.69, thiserror-impl 2.0.21, tiny-xlib 0.2.4, unicode-ident 1.0.27
 ==============================================================================
 
                                  Apache License
@@ -7841,7 +7869,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
 ==============================================================================
-For: bitflags 2.13.2, log 0.4.35, num-traits 0.2.19
+For: bitflags 1.3.2, bitflags 2.13.2, log 0.4.35, num-traits 0.2.19
 ==============================================================================
 
 Copyright (c) 2014 The Rust Project Developers
@@ -7899,6 +7927,33 @@ CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
 OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
+
+==============================================================================
+For: block2 0.5.1, block2 0.6.2, dispatch 0.2.0, dispatch2 0.3.1, objc-sys 0.3.5, objc2 0.5.3, objc2 0.6.5, objc2-app-kit 0.2.2, objc2-audio-toolbox 0.3.2, objc2-core-audio 0.3.2, objc2-core-audio-types 0.3.2, objc2-core-foundation 0.3.2, objc2-core-graphics 0.3.2, objc2-encode 4.1.0, objc2-foundation 0.2.2, objc2-foundation 0.3.2, objc2-quartz-core 0.3.2
+==============================================================================
+
+MIT License
+
+Copyright (c) Steven Sheldon
+Copyright (c) Mads Marquart and the other authors of the objc2 project
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
 
 ==============================================================================
 For: bytemuck 1.25.2, bytemuck_derive 1.12.1
@@ -8067,7 +8122,7 @@ ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ==============================================================================
-For: clipboard_wayland 0.2.2, dpi 0.1.2, winit 0.30.13, winit-common 0.31.0-beta.2, winit-core 0.31.0-beta.2
+For: clipboard_macos 0.1.1, clipboard_wayland 0.2.2, dpi 0.1.2, foreign-types 0.5.0, foreign-types-macros 0.2.4, foreign-types-shared 0.3.1, winit 0.30.13, winit-common 0.31.0-beta.2, winit-core 0.31.0-beta.2
 ==============================================================================
 
 Apache License
@@ -8315,6 +8370,46 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ==============================================================================
+For: core-foundation 0.9.4, core-foundation-sys 0.8.7, core-graphics 0.23.2, core-graphics-types 0.1.3, euclid 0.22.14
+==============================================================================
+
+Copyright (c) 2012-2013 Mozilla Foundation
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+
+==============================================================================
+For: core-graphics 0.23.2, euclid 0.22.14, unicode-segmentation 1.14.0
+==============================================================================
+
+Licensed under the Apache License, Version 2.0 <LICENSE-APACHE or
+http://www.apache.org/licenses/LICENSE-2.0> or the MIT license
+<LICENSE-MIT or http://opensource.org/licenses/MIT>, at your
+option. All files in the project carrying such notice may not be
+copied, modified, or distributed except according to those terms.
+
+==============================================================================
 For: core_maths 0.1.1
 ==============================================================================
 
@@ -8339,6 +8434,36 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+==============================================================================
+For: coreaudio-rs 0.14.2
+==============================================================================
+
+Copyright (c) 2015
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
 
 ==============================================================================
 For: cosmic-text 0.15.0
@@ -9482,46 +9607,6 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ==============================================================================
-For: euclid 0.22.14, unicode-segmentation 1.14.0
-==============================================================================
-
-Licensed under the Apache License, Version 2.0 <LICENSE-APACHE or
-http://www.apache.org/licenses/LICENSE-2.0> or the MIT license
-<LICENSE-MIT or http://opensource.org/licenses/MIT>, at your
-option. All files in the project carrying such notice may not be
-copied, modified, or distributed except according to those terms.
-
-==============================================================================
-For: euclid 0.22.14
-==============================================================================
-
-Copyright (c) 2012-2013 Mozilla Foundation
-
-Permission is hereby granted, free of charge, to any
-person obtaining a copy of this software and associated
-documentation files (the "Software"), to deal in the
-Software without restriction, including without
-limitation the rights to use, copy, modify, merge,
-publish, distribute, sublicense, and/or sell copies of
-the Software, and to permit persons to whom the Software
-is furnished to do so, subject to the following
-conditions:
-
-The above copyright notice and this permission notice
-shall be included in all copies or substantial portions
-of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
-ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
-TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
-PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
-SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
-CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
-OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
-IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
-DEALINGS IN THE SOFTWARE.
-
-==============================================================================
 For: fnv 1.0.7
 ==============================================================================
 
@@ -9812,6 +9897,30 @@ For: fontdb 0.23.0
 The MIT License (MIT)
 
 Copyright (c) 2020 Yevhenii Reizner
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+==============================================================================
+For: foreign-types 0.5.0, foreign-types-macros 0.2.4, foreign-types-shared 0.3.1
+==============================================================================
+
+Copyright (c) 2017 The foreign-types Developers
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -11484,6 +11593,64 @@ FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
 COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
 IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+==============================================================================
+For: mach2 0.6.0
+==============================================================================
+
+Copyright (c) 2019 Nick Fitzgerald, 2021 Yuki Okushi
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without modification,
+are permitted provided that the following conditions are met:
+
+1. Redistributions of source code must retain the above copyright notice, this
+   list of conditions and the following disclaimer.
+
+2. Redistributions in binary form must reproduce the above copyright notice,
+   this list of conditions and the following disclaimer in the documentation
+   and/or other materials provided with the distribution.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND
+ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
+WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR
+ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
+(INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES;
+LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON
+ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+==============================================================================
+For: mach2 0.6.0
+==============================================================================
+
+Copyright (c) 2019 Nick Fitzgerald, 2021 Yuki Okushi
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
 
 ==============================================================================
 For: manyhow 0.11.4, proc-macro-utils 0.10.0

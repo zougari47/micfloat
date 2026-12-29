@@ -1,5 +1,5 @@
 //! The clean end of the helper: at once, from any thread, and without files
-//! that stay behind.
+//! that stay behind. `src/macos/` uses this file as well.
 
 use std::ffi::CString;
 use std::os::unix::ffi::OsStrExt;

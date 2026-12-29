@@ -8,6 +8,7 @@ use iced::futures::channel::mpsc::UnboundedSender;
 
 use crate::audio::{MAX_LENGTH, MicEvent, Recorder};
 use crate::engine::{self, Engine};
+use crate::platform;
 use crate::platform::delivery::{Delivery, Outcome};
 use crate::listen::Listener;
 use crate::meter::Level;
@@ -106,6 +107,10 @@ fn dictate(
         short: "No microphone",
         detail,
     };
+    platform::may_record(|| show(Update::Notice("Allow the mic?"))).map_err(|detail| Failure {
+        short: "Mic not allowed",
+        detail,
+    })?;
     let recorder = Recorder::start(level, move |event| {
         let _ = sender.send(Event::Mic(event));
     })

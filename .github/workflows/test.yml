@@ -1,5 +1,6 @@
-# Runs the tests of a pull request, on Linux and on Windows, and builds the zip
-# for Windows, so that it can be tried on a real PC. The release program for
+# Runs the tests of a pull request, on Linux, Windows and macOS, and builds the zip
+# for Windows and the archive for macOS, so that they can be tried on a real
+# computer. The release program for
 # Linux is built by release.yml only, when a version tag is pushed.
 name: Tests
 
@@ -14,11 +15,14 @@ on:
       - "Cargo.lock"
       - "build.rs"
       - "packaging/**"
+      - "install.sh"
+      - "uninstall.sh"
       - "install.ps1"
       - "uninstall.ps1"
       - "THIRD-PARTY-LICENSES.txt"
       - ".github/workflows/test.yml"
       - ".github/workflows/build-windows.yml"
+      - ".github/workflows/build-macos.yml"
 
 permissions:
   contents: read
@@ -156,6 +160,87 @@ jobs:
           path: pictures
           retention-days: 5
 
+  macos:
+    name: cargo test on macOS
+    # A Mac with Apple Silicon.
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Install Rust
+        id: rust
+        run: |
+          rustup toolchain install stable --profile minimal --no-self-update
+          rustup default stable
+          echo "version=$(rustc --version | cut -d ' ' -f 2)" >> "$GITHUB_OUTPUT"
+
+      - name: Reuse the compiled dependencies of an earlier run
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            target
+          key: tests-${{ runner.os }}-rust-${{ steps.rust.outputs.version }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: |
+            tests-${{ runner.os }}-rust-${{ steps.rust.outputs.version }}-
+
+      - name: Run the tests
+        run: cargo test --locked
+
+      # The tests are a program of their own. This is the one that users get.
+      - name: Build the program
+        run: cargo build --locked
+
+      # No helper runs here, so the answer is "not running", with exit code 1.
+      - name: Ask the program something
+        shell: bash
+        run: |
+          answer="$(target/debug/micfloat helper status)" || [ $? -eq 1 ]
+          echo "$answer"
+          [[ "$answer" == "not running"* ]]
+
+      - name: Build the app
+        shell: bash
+        run: |
+          version="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)"
+          packaging/macos/build-app.sh target/debug/micfloat "$version" app
+          plutil -lint app/MicFloat.app/Contents/Info.plist
+          codesign --verify --strict --verbose=2 app/MicFloat.app
+          codesign --display --verbose=2 app/MicFloat.app
+          app/MicFloat.app/Contents/MacOS/micfloat helper status || [ $? -eq 1 ]
+
+      # The program may not promise to run on a macOS that the speech library
+      # does not know.
+      - name: Compare the oldest macOS of the app and of its libraries
+        shell: bash
+        run: |
+          plutil -extract LSMinimumSystemVersion raw app/MicFloat.app/Contents/Info.plist
+          find target -name '*.a' -path '*sherpa*' | while read -r library; do
+            echo "$(basename "$library"): $(otool -l "$library" | awk '$1 == "minos" { print $2 }' | sort -uV | tr '\n' ' ')"
+          done
+
+      # For a person to look at. No test compares them.
+      - name: Take pictures of the windows
+        timeout-minutes: 10
+        run: packaging/macos/pictures.sh app/MicFloat.app pictures
+
+      - name: Keep the pictures
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-pictures
+          path: pictures
+          retention-days: 5
+
   windows-zip:
     name: Windows zip
     uses: ./.github/workflows/build-windows.yml
+
+  macos-archive:
+    name: macOS archive
+    uses: ./.github/workflows/build-macos.yml

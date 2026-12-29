@@ -21,11 +21,14 @@ env:
   #   micfloat_<version>_amd64.deb
   #   micfloat-<version>-1.x86_64.rpm
   #   micfloat-<version>-x86_64-windows.zip
-  #   SHA256SUMS                               (CHECKSUMS), which lists the four
+  #   micfloat-<version>-aarch64-macos.tar.gz
+  #   SHA256SUMS                               (CHECKSUMS), which lists the five
   # install.sh has the names of the archive and of SHA256SUMS at its top:
   # change both together. packaging/linux/build-packages.sh names the two
   # packages, and the first step asks it for the names. The zip gets its name in
   # build-windows.yml, and install.ps1 has that name and SHA256SUMS at its top.
+  # The archive for macOS gets its name in build-macos.yml, and install.sh has
+  # that name too.
   PROGRAM: micfloat
   APP_ID: com.alpha.micfloat
   TARGET: x86_64-linux
@@ -35,6 +38,12 @@ jobs:
   windows:
     name: Windows
     uses: ./.github/workflows/build-windows.yml
+    with:
+      release: true
+
+  macos:
+    name: macOS
+    uses: ./.github/workflows/build-macos.yml
     with:
       release: true
 
@@ -139,7 +148,7 @@ jobs:
 
       # One line for each release file. install.sh looks for the line of the
       # archive. This fails if a file does not have the name from the first step.
-      # The last job adds the line of the zip for Windows.
+      # The last job adds the lines for Windows and macOS.
       - name: Write the checksums of the release files
         env:
           ARCHIVE: ${{ steps.names.outputs.archive }}
@@ -322,10 +331,10 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  # Runs only when both builds and everything that they try have passed.
+  # Runs only when all three builds and everything that they try have passed.
   publish:
     name: Publish
-    needs: [linux, windows]
+    needs: [linux, windows, macos]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -344,19 +353,26 @@ jobs:
           name: ${{ needs.windows.outputs.archive }}
           path: dist
 
-      # The files for Linux still have to be what the first job has written down.
-      - name: Add the zip to the checksums
+      - name: Get the archive for macOS
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ needs.macos.outputs.archive }}
+          path: dist
+
+      # The files for Linux still have to be what their job has written down.
+      - name: Add the zip and the archive for macOS to the checksums
         env:
           ZIP: ${{ needs.windows.outputs.archive }}.zip
+          MAC: ${{ needs.macos.outputs.archive }}.tar.gz
         run: |
           cd dist
           sha256sum --check --strict "$CHECKSUMS"
-          sha256sum "$ZIP" >> "$CHECKSUMS"
+          sha256sum "$ZIP" "$MAC" >> "$CHECKSUMS"
           cat "$CHECKSUMS"
           ls -l
-          # The four files and their checksums, and nothing else.
-          test "$(wc -l < "$CHECKSUMS")" -eq 4
-          test "$(ls | wc -l)" -eq 5
+          # The five files and their checksums, and nothing else.
+          test "$(wc -l < "$CHECKSUMS")" -eq 5
+          test "$(ls | wc -l)" -eq 6
 
       - name: Publish the release
         env:

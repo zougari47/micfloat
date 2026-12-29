@@ -1,6 +1,6 @@
 //! What the pills that are plain windows have in common: drawing the pill
 //! into a picture, the place of the window, and what a click means. There is
-//! no platform code here. The X11 pill and the Windows pill use all of it,
+//! no platform code here. The pills of X11, Windows and macOS use all of it,
 //! and the layer-shell pill what a click means.
 
 use iced::widget::canvas::Frame;
@@ -119,6 +119,8 @@ pub struct Area {
 }
 
 impl Area {
+    // Only X11 asks this: the others tell which screen the pointer is on.
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     pub fn holds(&self, (x, y): (i32, i32)) -> bool {
         x >= self.x && x < self.x + self.width && y >= self.y && y < self.y + self.height
     }

@@ -1,6 +1,6 @@
 # MicFloat
 
-Dictation app for Linux and Windows: the user holds a key and speaks, and the text is pasted into the focused app. One Rust program: iced for the windows, sherpa-onnx for speech recognition on the computer, and for the key and for pasting D-Bus portals or X11 on Linux, Win32 on Windows. It runs on three kinds of Linux desktop (see Desktops) and on Windows (see Windows); Mac comes later.
+Dictation app for Linux, Windows and macOS: the user holds a key and speaks, and the text is pasted into the focused app. One Rust program: iced for the windows, sherpa-onnx for speech recognition on the computer, and for the key and for pasting D-Bus portals or X11 on Linux, Win32 on Windows, Carbon and AppKit on macOS. It runs on three kinds of Linux desktop (see Desktops), on Windows (see Windows) and on Macs with Apple Silicon (see macOS). Nobody has dictated with it on a real Windows PC or Mac yet, and no release with a file for either is out.
 
 ## Commands
 
@@ -20,7 +20,7 @@ Dictation app for Linux and Windows: the user holds a key and speaks, and the te
 | `settings [page]` | The Settings window |
 | `helper`, `helper status`, `helper stop` | The helper that waits in the background for the key and starts and finishes dictations |
 | `serve-clipboard` | Internal: owns the clipboard after the dictation has ended. Windows needs no such process |
-| `paste`, `transcribe <wav> [threads]` | For testing without a microphone |
+| `paste`, `transcribe <wav> [threads]`, `pill [seconds]` | For testing without a microphone. `pill` shows the pill in all its states (`src/pill_demo.rs`) and names them and the clicks on stdout |
 
 Each role stays single through a lock and a socket in `$XDG_RUNTIME_DIR` (`src/linux/instance.rs`), on Windows through a lock file and a named pipe (`src/windows/instance.rs`).
 
@@ -30,10 +30,10 @@ A helper that outlives an update starts the new program for each dictation, but 
 
 Every file starts with a `//!` comment that says what it is for.
 
-- `main.rs` calls the folder of the platform that it is built for `platform`: `src/linux/` or `src/windows/`. Both offer the same names, and the rest of `src/` uses only those. A name that is new in one has to come into the other, also where it has nothing to do there (`src/windows/clipboard_server.rs`). Mac becomes a third sibling.
+- `main.rs` calls the folder of the platform that it is built for `platform`: `src/linux/`, `src/windows/` or `src/macos/`. All offer the same names, and the rest of `src/` uses only those. A name that is new in one has to come into the others, also where it has nothing to do there (`src/windows/clipboard_server.rs`).
 - `src/linux/` holds all platform code of Linux: the pill, the portals, the clipboard, autostart, the single-instance files, and the places of the user's files. `src/linux/x11/` is the X11 way of doing what the files next to it do the Wayland way. The rest of `src/` stays free of platform code.
 - `src/windows/` holds that of Windows: see Windows below.
-- The pill is four files without platform code and one with. `src/pill_motion.rs` works out how the pill looks at every moment: it is told what happened and how much time has passed, asks no clock and knows no window, and its tests run it frame by frame. `src/meter.rs` moves the bars and `src/pill_look.rs` draws. `src/pill_window.rs` is what the pills that are plain windows share: the picture, the place on the screen and what a click means. `src/linux/pill.rs` only makes the surface, tells the time and takes the clicks; `src/linux/x11/pill.rs` and `src/windows/pill.rs` do the same with a window, and a pill for Mac reuses the rest as well. With `smooth_animations = false` under `[pill]` the pill is what it was before it could move, pixel for pixel: keep that when the motion changes.
+- The pill is four files without platform code and one with. `src/pill_motion.rs` works out how the pill looks at every moment: it is told what happened and how much time has passed, asks no clock and knows no window, and its tests run it frame by frame. `src/meter.rs` moves the bars and `src/pill_look.rs` draws. `src/pill_window.rs` is what the pills that are plain windows share: the picture, the place on the screen and what a click means. `src/linux/pill.rs` only makes the surface, tells the time and takes the clicks; `src/linux/x11/pill.rs`, `src/windows/pill.rs` and `src/macos/pill.rs` do the same with a window. With `smooth_animations = false` under `[pill]` the pill is what it was before it could move, pixel for pixel: keep that when the motion changes.
 - `src/settings_window/`: one file per page in `pages/`. What a page knows and does lives next to it (`library.rs`, `model_list.rs`, `key_form.rs`, `pill_form.rs`, `word_list.rs`) and is tested without a window.
 - `src/models/`: the speech models. `catalogue.rs` is the list, built into the program: there is no list from the internet. `languages.rs` names the languages, and `mod.rs` knows what is on the disk. See Models below.
 - `src/helper/`: the helper. `presses.rs` decides what a press means, with no clock and no process in it.
@@ -88,6 +88,33 @@ Every file starts with a `//!` comment that says what it is for.
 - Both scripts have to work through `iex` in the user's terminal: everything in one block, no `exit` there, no setting left changed, plain ASCII. They never switch off or go around a protection of Windows. PowerShell makes an empty text out of `$null` for .NET, which .NET 9 takes as a value: use `[NullString]::Value` to remove a variable.
 - Never run for real: a dictation on a Windows PC, with a microphone, a real desktop and other apps; SmartScreen and Smart App Control; Windows 10; Windows on ARM; a terminal without administrator rights. GitHub's machine is a Windows Server where the user is an administrator. Treat a report as news.
 
+## macOS
+
+- The app is not signed by a developer that Apple knows. Only Apple Silicon is built.
+- `install.sh` and `uninstall.sh` do the Mac too (`install_on_mac`, `uninstall_on_mac`), so that the one line downloads one script only. They run with the `/bin/sh` (bash 3.2) and the tools of a plain macOS: no unbalanced `)` of a `case` inside `$( )`, and no GNU option.
+- The app goes to `~/Applications`, with `--prefix DIR` to `DIR/Applications`. `~/.local/bin/micfloat` is a small script and not a link: `program()` keeps links, so through one the start at login would name the link, and macOS might not know the app.
+- An update renames the old app aside, starts the new helper, and puts the old app back if that fails. It starts the helper with `open`, so that macOS counts its permissions as those of MicFloat and not of the terminal.
+- The installer never takes away the mark of a downloaded file (`com.apple.quarantine`). It starts nothing from a marked app and tells the user of "Open Anyway". `curl` sets no such mark.
+- `packaging/macos/try-installer.sh` tries both scripts on GitHub's machine: updates with a running helper, releases that have to be refused, and an update that has to go back. It uses the real home folder, as `open` takes no other, and refuses to run outside GitHub.
+- `pill.rs` is a panel that never takes the keyboard. Its app is an accessory: no icon in the Dock and no menu bar. It waits in the event loop of AppKit, which also serves the clipboard, and is woken for news; nothing runs while nothing moves. Its places are in points with y going up: `Screen` turns them.
+- `window.rs` makes the process of the Settings window a normal app with an icon in the Dock, and adds the menu Window (Command+W, Command+M). winit makes the app object, which has to be of its own kind: touch `NSApplication` only once the window is open. There is no menu Edit on purpose: iced's text fields take Command+C and Command+V themselves, and a menu would take them away.
+- `microphone.rs` asks for the microphone before a dictation opens it. Without the permission macOS gives silence and no error, so nothing else would notice. macOS ends a program that asks and has no `NSMicrophoneUsageDescription`: a bare program has to be started from a terminal, whose permission then counts.
+- `packaging/macos/build-app.sh <program> <version> <folder> [identity]` makes `MicFloat.app`, with an ad-hoc signature if no signing identity is given. The lowest macOS in `Info.plist` is read from the program, where the linker writes it. `icon.py` makes the icon from the logo.
+- A permission belongs to the signature. An ad-hoc signature is another one after every build, so macOS forgets the microphone and Accessibility with each update. Never loosen the requirement of the signature to the bare app id: any program could then take over the permissions. The installer deletes `paste-question` at an update, so that MicFloat asks again.
+- The lowest macOS is 11.0, as every part of the speech library says. Only the macOS of GitHub's machine has run it.
+- A double click on the app opens the Settings; `micfloat` in a terminal and the helper start a dictation as everywhere. `opening.rs` tells them apart by the parent, launchd, and the name that it gives. While the helper runs, macOS starts nothing on a double click and sends the helper a message, which `opening.rs` hears as well, but only while the helper holds a key. For that the helper has to finish the launch of its app object (`finishLaunching`): without it macOS answers a double click with error -600.
+- `packaging/macos/pictures.sh` takes pictures of the pill and the Settings on GitHub's machine: the artifact `macos-pictures` of `test.yml`. Look at them after a change of a window. No test compares them.
+- The key is a Carbon hot key (`key.rs`), which needs no permission. Never use an event tap or a monitor: they see everything that the user types. Carbon works on the main thread only and needs its event loop, so `wait_for` runs that loop (`event_loop.rs`) while a key is taken.
+- `layout.rs` finds the place of a letter with the user's keyboard layout, on the main thread only: macOS ends a program that asks elsewhere.
+- The text for a paste is only promised to the clipboard. macOS asks for it when an app reads it, through a run loop: the main thread has to run its loop while a text is delivered, also under the pill.
+- Pressing Command+V needs the permission Accessibility. macOS asks once (`paste-question` next to the settings notes it); without a yes the text is copied. The permission belongs to the program that macOS holds responsible: see the top of `keyboard.rs`.
+- `tests/macos.rs` presses real keys on GitHub's machine, clicks on the pill, and checks that the keys still reach the app in front. It says "NOT TESTED" where macOS does not let it.
+- `src/macos/mod.rs` takes three files of `src/linux/` with `#[path]` (`instance.rs`, `key_file.rs`, `leaving.rs`) and `src/windows/log.rs`. A shared file asks only the module around it (`super::`) for what differs, so keep it free of its own system.
+- Settings, online key and models are in `~/Library/Application Support/micfloat/`, the log in `~/Library/Logs/micfloat/`, the start at login in `~/Library/LaunchAgents/com.alpha.micfloat.helper.plist`.
+- Locks and sockets are in `run/` next to the settings, not in the temporary folder, where macOS deletes what nobody has touched for three days. The path of a socket may have 103 bytes: with a very long home they go to the temporary folder after all.
+- A PC with Linux cannot build this version. The job `macos` of `test.yml` does, on Apple Silicon.
+- Never run for real: a dictation on a Mac, with a microphone and a model; the questions of macOS for the microphone and Accessibility; a Retina screen, several screens, a notch, the pill over a full-screen app or on another Space; a downloaded app, which Gatekeeper looks at; an update of an app that had permissions, and App Management, with which macOS may stop a terminal from changing an app; an Intel Mac; a macOS older than the one of GitHub's machine. Treat a report as news.
+
 ## The app id
 
 The desktop knows the app as `com.alpha.micfloat`. The portal accepts that name only when an installed desktop file is called `com.alpha.micfloat.desktop` and its `Exec` finds the program. The name is written in `src/linux/mod.rs` (`APP_ID`), `src/linux/autostart.rs`, the file name in `packaging/linux/`, `packaging/linux/build-packages.sh`, `install.sh`, `uninstall.sh` and `.github/workflows/release.yml`: change all of them together.
@@ -127,12 +154,13 @@ Run `install.sh` and `uninstall.sh` for a test under `env -i` with a throwaway `
 ## Releases
 
 - The version is in `Cargo.toml`, and in the `micfloat` entry of `Cargo.lock`.
-- Pushing the tag `v<version>` runs `.github/workflows/release.yml`: it checks the tag against `Cargo.toml`, tests, builds on Ubuntu 22.04, packs the archive, builds the two packages and tries all three. Next to that `build-windows.yml` does the same for the zip. Only when both have passed, a last job publishes `micfloat-<version>-x86_64-linux.tar.gz`, `micfloat_<version>_amd64.deb`, `micfloat-<version>-1.x86_64.rpm`, `micfloat-<version>-x86_64-windows.zip` and `SHA256SUMS`, which lists the four. It is the only job that may write.
+- Pushing the tag `v<version>` runs `.github/workflows/release.yml`: it checks the tag against `Cargo.toml`, tests, builds on Ubuntu 22.04, packs the archive, builds the two packages and tries all three. Next to that `build-windows.yml` does the same for the zip and `build-macos.yml` for the archive for the Mac. Only when all have passed, a last job publishes `micfloat-<version>-x86_64-linux.tar.gz`, `micfloat_<version>_amd64.deb`, `micfloat-<version>-1.x86_64.rpm`, `micfloat-<version>-x86_64-windows.zip`, `micfloat-<version>-aarch64-macos.tar.gz` and `SHA256SUMS`, which lists the five. It is the only job that may write.
 - The names of the archive and of `SHA256SUMS` are in `env:` at the top of `release.yml` and at the top of `install.sh`. The names of the packages are in `packaging/linux/build-packages.sh`: the workflow asks it with `--names <version>`.
 - The name of the zip is in `env:` at the top of `build-windows.yml` and at the top of `install.ps1`.
-- The three jobs of `release.yml` have not run yet since the Windows build came in. Treat the next tag as their first real test.
+- The name of the archive for the Mac is in `env:` at the top of `build-macos.yml` and at the top of `install.sh`. That workflow lets the program need only libraries from `/usr/lib` and `/System/Library/Frameworks`.
+- `release.yml` has not run yet since the builds for Windows and macOS came in. Treat the next tag as their first real test.
 - The glibc of the runner that builds the release is written as `MIN_GLIBC` in `install.sh` and in the dependencies of both packages.
-- `.github/workflows/test.yml` runs `cargo test` on both systems on pull requests that change the code, and calls `build-windows.yml`: its artifact `micfloat-<version>-x86_64-windows` is a zip to try on a PC, kept for 30 days.
+- `.github/workflows/test.yml` runs `cargo test` on Linux, Windows and macOS on pull requests that change the code, and calls `build-windows.yml` and `build-macos.yml`: their artifacts `micfloat-<version>-x86_64-windows` and `micfloat-<version>-aarch64-macos` are there to try on a real computer, kept for 30 days.
 - `build-windows.yml` holds the list of the DLLs that the program may need, all parts of Windows. A new one has to be a part of Windows 10 too.
 - A new shared library that the program needs on Linux goes into five places: the README, `package_hint` in `install.sh`, the list of known libraries in `release.yml`, the apt packages of both workflows, and the dependencies of both packages at the top of `packaging/linux/build-packages.sh`.
 - `THIRD-PARTY-LICENSES.txt` holds the licences of what is inside the program and goes into the archive and both packages. `python3 packaging/third-party-licences.py` writes it: run it after every change of `Cargo.lock`, or both workflows fail. The C++ libraries inside sherpa-onnx are listed by hand in that script: look at them again when sherpa-onnx gets a new version.

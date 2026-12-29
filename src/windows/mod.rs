@@ -68,6 +68,11 @@ pub fn models_dir() -> Option<PathBuf> {
     Some(data_dir()?.join("micfloat\\models"))
 }
 
+/// Where the log file is.
+fn log_dir() -> Option<PathBuf> {
+    Some(data_dir()?.join("micfloat"))
+}
+
 /// Where the user's settings live.
 pub fn config_dir() -> Option<PathBuf> {
     base_dir("APPDATA", "AppData\\Roaming", |name| std::env::var_os(name))
@@ -144,6 +149,23 @@ pub fn on_its_own(program: &mut Command) -> &mut Command {
     program
         .env(console::ON_ITS_OWN, console::on_its_own())
         .creation_flags(CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP)
+}
+
+/// Whether the user opened the program as an app, which shows the Settings.
+/// The Start menu says itself which of the two it wants.
+pub fn opened_as_app() -> bool {
+    false
+}
+
+/// Whether the system lets this program hear the microphone. Only macOS has a
+/// permission that has to be asked for.
+pub fn may_record(_on_question: impl Fn()) -> Result<(), String> {
+    Ok(())
+}
+
+/// What the Settings say below the switch for pasting. Nothing here.
+pub fn paste_note() -> Option<&'static str> {
+    None
 }
 
 /// Opens the Settings window on the given page, as a program of its own that

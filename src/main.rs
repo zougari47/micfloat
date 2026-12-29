@@ -9,10 +9,13 @@ mod helper;
 #[cfg(target_os = "linux")]
 mod linux;
 mod listen;
+#[cfg(target_os = "macos")]
+mod macos;
 mod meter;
 mod models;
 mod online;
 mod pieces;
+mod pill_demo;
 mod pill_look;
 mod pill_motion;
 mod pill_window;
@@ -31,13 +34,15 @@ mod words;
 // calls it by this name.
 #[cfg(target_os = "linux")]
 use linux as platform;
+#[cfg(target_os = "macos")]
+use macos as platform;
 #[cfg(windows)]
 use windows as platform;
 
 use std::io::Write;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, mpsc};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use engine::Engine;
 use iced::futures::channel::mpsc::{UnboundedReceiver, UnboundedSender};
@@ -55,7 +60,7 @@ use transcribe::Transcriber;
 
 fn main() {
     // First, as it changes where everything after it is printed.
-    #[cfg(windows)]
+    #[cfg(not(target_os = "linux"))]
     platform::console::join_terminal();
     timing::start();
     // Asked now, while the answer is right: an update can replace the file.
@@ -63,6 +68,8 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     let result = match args[..] {
+        // A double click on the app of macOS.
+        [] if platform::opened_as_app() => settings_window::run(None),
         [] => dictate(),
         ["settings"] => settings_window::run(None),
         // Opens on the named page, for example `settings models`.
@@ -79,6 +86,12 @@ fn main() {
         // For testing without a mic. `transcribe` asks the model or the online
         // service, as the Settings say.
         ["paste"] => paste_stdin(),
+        // Shows the pill in all its states, for some seconds each.
+        ["pill"] => pill_demo::run(pill_demo::STAY),
+        ["pill", seconds] => match seconds.parse().map(Duration::try_from_secs_f32) {
+            Ok(Ok(stay)) => pill_demo::run(stay),
+            _ => Err("the number of seconds is not a number".into()),
+        },
         ["transcribe", file] => transcribe_file(file, transcribe::THREADS),
         ["transcribe", file, threads] => match threads.parse() {
             Ok(threads) => transcribe_file(file, threads),

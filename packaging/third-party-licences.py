@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Writes THIRD-PARTY-LICENSES.txt: the licences of everything that is inside
 the program, which most of them ask to go along with it. One list serves the
-program for Linux and the one for Windows.
+program for Linux, the one for Windows and the one for macOS.
 
     python3 packaging/third-party-licences.py           writes the file
     python3 packaging/third-party-licences.py --check   fails if it is old
@@ -22,7 +22,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 TEXTS = ROOT / "packaging/licences"
 OUTPUT = ROOT / "THIRD-PARTY-LICENSES.txt"
-TARGETS = ["x86_64-unknown-linux-gnu", "x86_64-pc-windows-msvc"]
+TARGETS = ["x86_64-unknown-linux-gnu", "x86_64-pc-windows-msvc", "aarch64-apple-darwin"]
 RULE = "=" * 78
 
 # Inside the speech library, which sherpa-onnx-sys links in: name, licence, and
@@ -55,6 +55,11 @@ WITHOUT_FILE = {
     "dasp_sample": "dasp_sample",
     "hexf-parse": "hexf-parse",
     "svg_fmt": "svg_fmt",
+    # The bridge to macOS. The text is LICENSE.txt of an older version of the
+    # project objc2, which only names the licence now; the crates name the other authors.
+    "objc": "objc2",
+    "block2": "objc2",
+    "dispatch": "objc2",
 }
 LICENCE_FILE = re.compile(r"^(licen[cs]e|copying|copyright|unlicense|notice)", re.I)
 
@@ -117,7 +122,7 @@ def document():
     lines = [
         "MicFloat is under the MIT licence: see LICENSE. The program also holds the",
         "work of others, listed here. Their licences follow the list. Some of it is",
-        "only in the program for Linux, or only in the one for Windows.",
+        "only in the program for one of Linux, Windows and macOS.",
         "",
         *parts,
     ]
