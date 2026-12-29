@@ -2,8 +2,8 @@
 //! `windows`. It offers the same names to the code outside it.
 //!
 //! What is plain Unix, or knows no system at all, is used from those two
-//! folders and not written again. The key, the clipboard, the paste and the
-//! pill are not there yet: look for "A placeholder" at the top of a file.
+//! folders and not written again. The clipboard, the paste and the pill
+//! are not there yet: look for "A placeholder" at the top of a file.
 
 pub mod autostart;
 pub mod clipboard;
@@ -11,6 +11,7 @@ pub mod clipboard_server;
 pub mod color_scheme;
 pub mod console;
 pub mod delivery;
+mod event_loop;
 pub mod fonts;
 #[path = "../linux/instance.rs"]
 pub mod instance;
@@ -18,6 +19,7 @@ pub mod key;
 #[path = "../linux/key_file.rs"]
 pub mod key_file;
 pub mod keyboard;
+mod layout;
 #[path = "../linux/leaving.rs"]
 pub mod leaving;
 #[path = "../windows/log.rs"]
@@ -260,6 +262,16 @@ impl Wake {
 /// Sleeps until one of the descriptors can be read, or for `patience`.
 /// Without it, this sleeps for as long as nothing happens, and costs nothing.
 pub fn wait_for(descriptors: &[RawFd], patience: Option<Duration>) {
+    if key::is_heard_here() {
+        // macOS tells of the key through the event loop of this thread.
+        event_loop::wait(descriptors, || poll(descriptors, Some(Duration::ZERO)), patience);
+    } else {
+        poll(descriptors, patience);
+    }
+}
+
+/// Returns whether one of the descriptors can be read.
+fn poll(descriptors: &[RawFd], patience: Option<Duration>) -> bool {
     let mut waiting: Vec<libc::pollfd> = descriptors
         .iter()
         .map(|fd| libc::pollfd {
@@ -269,6 +281,9 @@ pub fn wait_for(descriptors: &[RawFd], patience: Option<Duration>) {
         })
         .collect();
     let patience = patience.map_or(-1, |patience| {
+        if patience.is_zero() {
+            return 0;
+        }
         // Rounded up, so that a wait for less than a millisecond is one.
         patience.as_millis().saturating_add(1).min(i32::MAX as u128) as i32
     });
@@ -279,8 +294,8 @@ pub fn wait_for(descriptors: &[RawFd], patience: Option<Duration>) {
             waiting.as_mut_ptr(),
             waiting.len() as libc::nfds_t,
             patience,
-        )
-    };
+        ) > 0
+    }
 }
 
 /// Ends the process at once. The usual exit runs the C++ destructors of the
