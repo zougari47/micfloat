@@ -23,10 +23,6 @@ on:
       - ".github/workflows/test.yml"
       - ".github/workflows/build-windows.yml"
       - ".github/workflows/build-macos.yml"
-  # While the Mac version is written there is no pull request yet. This goes
-  # away before there is one.
-  push:
-    branches: [mac]
 
 permissions:
   contents: read
