@@ -17,7 +17,7 @@ const fn seconds(seconds: f32) -> usize {
 pub const LONGEST: f32 = 30.0;
 /// No limit is lower than this many seconds: a piece without clear pauses
 /// needs room before its limit, in which the quietest point is searched.
-const SHORTEST_LIMIT: f32 = 15.0;
+pub const SHORTEST_LIMIT: f32 = 15.0;
 /// A piece ends at a pause only once it is this long.
 const ENOUGH: usize = seconds(8.0);
 /// What is kept before speech. The detector notices speech a little late, and

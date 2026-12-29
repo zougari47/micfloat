@@ -2,6 +2,7 @@
 //! program calls nothing in here by itself: no audio leaves the computer
 //! unless the Settings say "online". No platform code here.
 
+mod opus;
 mod speechmatics;
 mod wav;
 
@@ -11,6 +12,7 @@ use std::time::Duration;
 use ureq::{Agent, AgentBuilder};
 
 use crate::audio::MODEL_RATE;
+use crate::timing;
 
 /// Where the user gets a key for the service.
 pub const KEY_PAGE: &str = speechmatics::KEY_PAGE;
@@ -21,13 +23,30 @@ const URL_VARIABLE: &str = "MICFLOAT_SPEECHMATICS_URL";
 
 /// A service that turns a recording into text. To add one: write its module
 /// next to `speechmatics` and let `provider` return it.
-pub trait Provider: Send {
+pub trait Provider: Send + Sync {
     /// Asks the service whether it accepts the key. Sends no audio.
     fn check(&self) -> Result<(), Failure>;
 
-    /// The words in a recording, which is a whole WAV file. Empty if the
-    /// service found none.
-    fn transcribe(&self, wav: &[u8]) -> Result<String, Failure>;
+    /// The kind of file that the service gets. WAV is what every service
+    /// takes, so a service has to say that it takes the small one.
+    fn format(&self) -> Format {
+        Format::Wav
+    }
+
+    /// The words in a recording, which is a whole file of the kind that
+    /// `format` names. Empty if the service found none. Several pieces of a
+    /// dictation can be here at once.
+    fn transcribe(&self, recording: &[u8]) -> Result<String, Failure>;
+}
+
+/// A kind of sound file.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Format {
+    /// Every sample as it is: large, and known everywhere.
+    Wav,
+    /// Opus in an Ogg file: about a tenth of the size, so it is sent much
+    /// sooner on a slow line.
+    Opus,
 }
 
 /// The service to use, with the user's key for it.
@@ -38,7 +57,14 @@ pub fn provider(key: String) -> Box<dyn Provider> {
 
 /// The words in speech at `MODEL_RATE`, as the service hears them.
 pub fn transcribe(provider: &dyn Provider, speech: &[f32]) -> Result<String, Failure> {
-    provider.transcribe(&wav::encode(speech, MODEL_RATE))
+    let recording = match provider.format() {
+        Format::Wav => wav::encode(speech, MODEL_RATE),
+        Format::Opus => opus::encode(speech, MODEL_RATE).map_err(Failure::Failed)?,
+    };
+    let seconds = speech.len() as f32 / MODEL_RATE as f32;
+    let size = recording.len() / 1000;
+    timing::mark(&format!("packed {seconds:.1} s of speech into {size} KB"));
+    provider.transcribe(&recording)
 }
 
 #[derive(Debug, Clone, PartialEq)]

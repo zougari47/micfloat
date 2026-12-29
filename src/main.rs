@@ -223,7 +223,7 @@ fn transcribe_file(file: &str, threads: i32) -> Result<i32, String> {
     let settings = Settings::load();
     let engine = engine(&settings)?.map_err(|missing| missing.error)?;
     let longest_piece = engine.longest_piece();
-    type TextOf = Box<dyn Fn(&[Vec<f32>]) -> Result<String, String>>;
+    type TextOf = Box<dyn FnOnce(&[Vec<f32>]) -> Result<String, String>>;
     let (text_of, how): (TextOf, String) = match engine {
         Engine::Local(model) => {
             let transcriber = Transcriber::load(&model, threads)?;
@@ -236,15 +236,17 @@ fn transcribe_file(file: &str, threads: i32) -> Result<i32, String> {
             };
             (Box::new(text_of), format!("{threads} threads"))
         }
-        Engine::Online(provider) => {
+        online @ Engine::Online(_) => {
+            // As in a dictation: each piece is sent on its own.
+            let mut work = online.start(|_| {});
             let text_of = move |pieces: &[Vec<f32>]| {
-                // As in a dictation: one recording of the speech, or nothing.
-                let speech = pieces.concat();
-                if speech.is_empty() {
-                    return Ok(String::new());
+                for piece in pieces {
+                    work.hear(piece.clone());
                 }
-                online::transcribe(provider.as_ref(), &speech)
-                    .map_err(|failure| failure.to_string())
+                work.finish().map_err(|failure| match failure {
+                    engine::Failure::NoModel(detail) => detail,
+                    engine::Failure::Online(failure) => failure.to_string(),
+                })
             };
             (Box::new(text_of), "online".to_owned())
         }

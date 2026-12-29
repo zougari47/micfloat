@@ -359,7 +359,8 @@ MicFloat works without the internet. It goes online only when you ask:
 - to download a model, when you press Download;
 - to turn speech into text with [Speechmatics](https://www.speechmatics.com/),
   if you choose **Online** on the Online page and add your own API key. Only
-  then is your voice sent to Speechmatics.
+  then is your voice sent to Speechmatics. It is sent in pieces while you
+  speak, so if you cancel, a part of it may have been sent already.
 
 ## Build from source
 

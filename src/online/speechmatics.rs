@@ -13,7 +13,8 @@ use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use ureq::{Agent, Request, Response};
 
-use super::{Failure, Patience, Provider, agent, failure};
+use super::{Failure, Format, Patience, Provider, agent, failure};
+use crate::timing;
 
 /// The address without a region, as the service's own JavaScript client has it.
 pub const URL: &str = "https://asr.api.speechmatics.com/v2";
@@ -60,7 +61,7 @@ impl Client {
     }
 
     /// Hands the recording in. Returns the id of the new job.
-    fn create_job(&self, wav: &[u8]) -> Result<String, Failure> {
+    fn create_job(&self, recording: &[u8]) -> Result<String, Failure> {
         let boundary = boundary();
         let request = self
             .authorized(self.agent.post(&format!("{}/jobs", self.url)))
@@ -68,7 +69,7 @@ impl Client {
                 "Content-Type",
                 &format!("multipart/form-data; boundary={boundary}"),
             );
-        let created: Created = read(request.send_bytes(&form(&boundary, wav)))?;
+        let created: Created = read(request.send_bytes(&form(&boundary, recording)))?;
         // The id becomes part of an address.
         let plain = |c: char| c.is_ascii_alphanumeric() || c == '-' || c == '_';
         if created.id.is_empty() || !created.id.chars().all(plain) {
@@ -113,9 +114,16 @@ impl Provider for Client {
         self.get("/jobs?limit=1").call().map(drop).map_err(failure)
     }
 
-    fn transcribe(&self, wav: &[u8]) -> Result<String, Failure> {
-        let job = self.create_job(wav)?;
+    fn format(&self) -> Format {
+        Format::Opus
+    }
+
+    fn transcribe(&self, recording: &[u8]) -> Result<String, Failure> {
+        let size = recording.len() / 1000;
+        let job = self.create_job(recording)?;
+        timing::mark(&format!("uploaded a recording of {size} KB"));
         self.wait_for(&job)?;
+        timing::mark(&format!("the job of {size} KB is done"));
         let path = format!("/jobs/{job}/transcript?format=json-v2");
         let transcript: Transcript = read(self.get(&path).call())?;
         Ok(transcript.text())
@@ -130,17 +138,17 @@ fn boundary() -> String {
 }
 
 /// The form that hands a recording in: what to do with it, and the file.
-fn form(boundary: &str, wav: &[u8]) -> Vec<u8> {
+fn form(boundary: &str, recording: &[u8]) -> Vec<u8> {
     let head = format!(
         "--{boundary}\r\n\
          Content-Disposition: form-data; name=\"config\"\r\n\r\n\
          {CONFIG}\r\n\
          --{boundary}\r\n\
-         Content-Disposition: form-data; name=\"data_file\"; filename=\"recording.wav\"\r\n\
-         Content-Type: audio/wav\r\n\r\n"
+         Content-Disposition: form-data; name=\"data_file\"; filename=\"recording.ogg\"\r\n\
+         Content-Type: audio/ogg\r\n\r\n"
     );
     let end = format!("\r\n--{boundary}--\r\n");
-    [head.as_bytes(), wav, end.as_bytes()].concat()
+    [head.as_bytes(), recording, end.as_bytes()].concat()
 }
 
 /// What the service answered, as the thing it should be.
@@ -238,7 +246,7 @@ mod tests {
     use std::sync::{Arc, Mutex};
 
     const KEY: &str = "secret-key-of-the-test";
-    const WAV: &[u8] = b"RIFF and then \r\n--some bytes\x00\xff of a recording";
+    const RECORDING: &[u8] = b"OggS and then \r\n--some bytes\x00\xff of a recording";
 
     /// What the test server was asked.
     #[derive(Debug, Clone)]
@@ -356,7 +364,7 @@ mod tests {
     #[test]
     fn a_recording_goes_up_and_its_text_comes_back() {
         let server = service(0);
-        let text = server.client().transcribe(WAV).unwrap();
+        let text = server.client().transcribe(RECORDING).unwrap();
         assert_eq!(text, "Hello, world. It works!");
         assert_eq!(
             server.asked(),
@@ -383,10 +391,10 @@ mod tests {
             br#"{"type":"transcription","transcription_config":{"language":"en","operating_point":"enhanced"}}"#,
             format!(
                 "\r\n--{boundary}\r\nContent-Disposition: form-data; name=\"data_file\"; \
-                 filename=\"recording.wav\"\r\nContent-Type: audio/wav\r\n\r\n"
+                 filename=\"recording.ogg\"\r\nContent-Type: audio/ogg\r\n\r\n"
             )
             .as_bytes(),
-            WAV,
+            RECORDING,
             format!("\r\n--{boundary}--\r\n").as_bytes(),
         ]
         .concat();
@@ -402,7 +410,7 @@ mod tests {
     #[test]
     fn a_job_is_asked_about_until_it_is_done() {
         let server = service(3);
-        let text = server.client().transcribe(WAV).unwrap();
+        let text = server.client().transcribe(RECORDING).unwrap();
         assert_eq!(text, "Hello, world. It works!");
         let asked = server.asked();
         assert_eq!(asked.len(), 6);
@@ -415,7 +423,7 @@ mod tests {
         let mut client = server.client();
         client.job_timeout = Duration::from_millis(60);
         let started = Instant::now();
-        assert_eq!(client.transcribe(WAV), Err(Failure::TooSlow));
+        assert_eq!(client.transcribe(RECORDING), Err(Failure::TooSlow));
         assert!(started.elapsed() < Duration::from_secs(5));
         assert!(server.asked().len() > 3);
     }
@@ -423,12 +431,12 @@ mod tests {
     #[test]
     fn a_refused_key_stops_everything() {
         let server = Server::start(|_| (401, r#"{"code":401,"error":"Permission Denied"}"#.into()));
-        assert_eq!(server.client().transcribe(WAV), Err(Failure::KeyRefused));
+        assert_eq!(server.client().transcribe(RECORDING), Err(Failure::KeyRefused));
         assert_eq!(server.asked(), ["POST /jobs"]);
         assert_eq!(server.client().check(), Err(Failure::KeyRefused));
 
         let server = Server::start(|_| (403, r#"{"code":403,"error":"Forbidden"}"#.into()));
-        assert_eq!(server.client().transcribe(WAV), Err(Failure::KeyRefused));
+        assert_eq!(server.client().transcribe(RECORDING), Err(Failure::KeyRefused));
     }
 
     #[test]
@@ -442,7 +450,7 @@ mod tests {
                     .into(),
             ),
         });
-        let Err(Failure::Failed(detail)) = server.client().transcribe(WAV) else {
+        let Err(Failure::Failed(detail)) = server.client().transcribe(RECORDING) else {
             panic!("the job was not rejected");
         };
         assert!(
@@ -462,7 +470,7 @@ mod tests {
         ];
         for (status, body) in answers {
             let server = Server::start(move |_| (status, body.into()));
-            let failure = server.client().transcribe(WAV).unwrap_err();
+            let failure = server.client().transcribe(RECORDING).unwrap_err();
             assert!(matches!(failure, Failure::Failed(_)), "{failure:?}");
             assert_eq!(failure.short(), "Online failed");
             let words = format!("{failure} {failure:?}");
@@ -476,7 +484,7 @@ mod tests {
         let server = Server::start(|_| (200, "{}".into()));
         let key = format!("{KEY}\nand more");
         let client = Client::patient(server.url.clone(), key, Patience::default());
-        let failure = client.transcribe(WAV).unwrap_err();
+        let failure = client.transcribe(RECORDING).unwrap_err();
         let words = format!("{failure} {failure:?}");
         assert!(!words.contains(KEY), "{words}");
     }
@@ -496,7 +504,7 @@ mod tests {
         let url = format!("http://{}", listener.local_addr().unwrap());
         drop(listener);
         let client = Client::new(url, KEY.into());
-        let failure = client.transcribe(WAV).unwrap_err();
+        let failure = client.transcribe(RECORDING).unwrap_err();
         assert!(matches!(failure, Failure::NoConnection(_)), "{failure:?}");
         assert_eq!(failure.short(), "No connection");
         assert!(!format!("{failure} {failure:?}").contains(KEY));
@@ -519,7 +527,7 @@ mod tests {
         };
         let client = Client::patient(server.url.clone(), KEY.into(), patience);
         let started = Instant::now();
-        let failure = client.transcribe(WAV).unwrap_err();
+        let failure = client.transcribe(RECORDING).unwrap_err();
         assert!(matches!(failure, Failure::NoConnection(_)), "{failure:?}");
         assert!(started.elapsed() < Duration::from_millis(500));
     }
