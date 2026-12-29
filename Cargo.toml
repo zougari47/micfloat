@@ -45,6 +45,11 @@ x11rb = { version = "0.13", features = ["randr", "shape", "xfixes", "xtest"] }
 winit-common = { version = "=0.31.0-beta.2", default-features = false }
 winit-core = { version = "=0.31.0-beta.2", default-features = false }
 
+[target.'cfg(target_os = "macos")'.dependencies]
+libc = "0.2"
+# Reads whether macOS is light or dark. Already in the tree: cpal uses it too.
+objc2-core-foundation = { version = "0.3", default-features = false, features = ["std", "CFPreferences", "CFString"] }
+
 [target.'cfg(windows)'.dependencies]
 # The functions of Windows, by name only. Already in the tree of iced.
 windows-sys = { version = "0.61", features = [

@@ -1880,6 +1880,7 @@ dependencies = [
  "iced_graphics",
  "iced_layershell",
  "libc",
+ "objc2-core-foundation",
  "serde",
  "serde_json",
  "sha2",

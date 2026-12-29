@@ -9,6 +9,8 @@ mod helper;
 #[cfg(target_os = "linux")]
 mod linux;
 mod listen;
+#[cfg(target_os = "macos")]
+mod macos;
 mod meter;
 mod models;
 mod online;
@@ -31,6 +33,8 @@ mod words;
 // calls it by this name.
 #[cfg(target_os = "linux")]
 use linux as platform;
+#[cfg(target_os = "macos")]
+use macos as platform;
 #[cfg(windows)]
 use windows as platform;
 
@@ -55,7 +59,7 @@ use transcribe::Transcriber;
 
 fn main() {
     // First, as it changes where everything after it is printed.
-    #[cfg(windows)]
+    #[cfg(not(target_os = "linux"))]
     platform::console::join_terminal();
     timing::start();
     // Asked now, while the answer is right: an update can replace the file.
