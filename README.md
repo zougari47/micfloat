@@ -4,13 +4,14 @@
 
 Speak, and the words are typed where you were working.
 
-MicFloat is a dictation app for Linux. Hold a key, speak, let go: a small pill
+MicFloat is a dictation app for Linux and Windows. Hold a key, speak, let go: a small pill
 on the screen shows that it listens, and the text is pasted into the app you
 are using. Your voice is turned into text on your own computer.
 
 ## Install
 
-There are three ways. Take one of them, and stay with it.
+On Linux there are three ways. Take one of them, and stay with it. For Windows
+there is [one](#windows).
 
 ### Any Linux: one line
 
@@ -65,9 +66,47 @@ and brings the libraries that it needs. The packages are not signed:
   in the app menu, and gets none of its updates. Remove it first, as
   [Uninstall](#uninstall) says.
 
+### Windows
+
+The Windows version is new, and nobody has used it on a real PC yet: see
+[Windows](#windows-1). It comes with the first release that has a file for
+Windows on the [Releases page](https://github.com/zougari47/micfloat/releases).
+
+Open PowerShell from the Start menu, not as administrator, and run:
+
+```powershell
+irm https://raw.githubusercontent.com/zougari47/micfloat/main/install.ps1 | iex
+```
+
+This installs MicFloat for you only. The program goes to
+`%LOCALAPPDATA%\Programs\MicFloat`, MicFloat appears in the Start menu, and new
+terminals know the command `micfloat`. The script downloads the latest release
+and checks its SHA-256 before it unpacks anything.
+
+- **A certain version:** run `$env:MICFLOAT_VERSION = '1.0.0'` first, in the
+  same terminal.
+- **Update:** run the install line again.
+- **By hand:** download `micfloat-<version>-x86_64-windows.zip` from the
+  Releases page.
+  1. Windows marks files from the internet. Right-click the zip, choose
+     **Properties**, tick **Unblock** if it is there, and press OK. Do this only
+     for a file that you trust: `SHA256SUMS` on the same page holds its
+     checksum, and `Get-FileHash` shows the one of your file.
+  2. Unpack the zip, and open PowerShell in the unpacked folder.
+  3. A Windows PC does not run script files until it is told to. This allows it
+     for this one terminal, until you close it:
+     `Set-ExecutionPolicy -Scope Process RemoteSigned`
+  4. Run `.\install.ps1`.
+
+MicFloat is not signed, so Windows does not know who made it. If SmartScreen
+says "Windows protected your PC", **More info** shows the name of the program
+and **Run anyway** starts it. Smart App Control, which some Windows 11 PCs have
+on, can block MicFloat without such a choice. A PC of a company or a school may
+allow neither. The installer changes none of these protections.
+
 ## Uninstall
 
-Take the line of the way that you installed it:
+On Linux, take the line of the way that you installed it:
 
 ```sh
 # The one line
@@ -91,19 +130,29 @@ harm: the desktop finds no program to start. The first line above removes it
 too, also after a package. A helper that still runs ends when you log out; to
 end it at once, run `micfloat helper stop` before you remove the package.
 
-## Supported desktops
+On Windows, close MicFloat's window and run in PowerShell:
 
-| Desktop | State |
+```powershell
+irm https://raw.githubusercontent.com/zougari47/micfloat/main/uninstall.ps1 | iex
+```
+
+Settings, key and models stay here too. To remove them as well, run
+`$env:MICFLOAT_PURGE = 1` first, in the same terminal.
+
+## Supported systems
+
+| System | State |
 |---|---|
 | KDE Plasma 6 on Wayland | Tested |
 | Hyprland and other wlroots desktops (Sway, ...) | Should work, not tested. Hold-to-speak needs the GlobalShortcuts portal |
 | GNOME on Wayland | Should work, not tested. See [GNOME](#gnome) |
 | X11 sessions, with any desktop | Should work, tried only in a test display. See [X11 sessions](#x11-sessions) |
+| Windows 10 and 11 | Should work, tried only by automatic tests. See [Windows](#windows-1) |
 
-MicFloat needs a 64-bit Intel or AMD PC (x86_64) and a system as new as Ubuntu
-22.04, Debian 12 or Fedora 36 (glibc 2.35).
+MicFloat needs a 64-bit Intel or AMD PC (x86_64). A Linux system has to be as new
+as Ubuntu 22.04, Debian 12 or Fedora 36 (glibc 2.35).
 
-On a desktop without the GlobalShortcuts portal you can still dictate with a
+On a Linux desktop without the GlobalShortcuts portal you can still dictate with a
 key: in the desktop's shortcut settings, give MicFloat's "Start dictation" a
 key, or add a shortcut that runs the command `micfloat` (with its full path,
 `~/.local/bin/micfloat` or `/usr/bin/micfloat` from a package, if the desktop
@@ -152,13 +201,36 @@ and the helper takes the key from the display.
 
 This was tried only inside a test X server, never on a real X11 desktop.
 
+### Windows
+
+The key is **Ctrl+Alt+M**, and Windows asks for no permission.
+
+- **Programs that run as administrator:** Windows does not let MicFloat press
+  keys in their windows. The text is then only copied: paste it yourself.
+- **AltGr+M** is the same as Ctrl+Alt+M for Windows. So while the helper runs,
+  AltGr+M writes nothing. If your keyboard has a letter there, take another
+  key: write a line such as `key = "Win+Alt+D"` under `[shortcut]` in
+  `%APPDATA%\micfloat\settings.toml`, then switch the shortcut off and on in
+  MicFloat's General page.
+- **If something goes wrong,** look into
+  `%LOCALAPPDATA%\micfloat\micfloat.log`. It holds messages of the program,
+  never what you said nor your key. An answer of Speechmatics that reports an
+  error, or a faulty line of your settings file, can be quoted there.
+- **Windows 11 on ARM** can run programs for Intel and AMD. The installer lets
+  you try it, but nobody has. Windows 10 on ARM cannot run MicFloat.
+
+Every change is built and tested on a Windows machine of GitHub, with the
+installer. No one has dictated with it on a real Windows PC yet. Please report
+what you see.
+
 ## First steps
 
-1. Open **MicFloat** from the app menu.
+1. Open **MicFloat** from the app menu or the Start menu.
 2. On the **Models** page, download a model. Moonshine base is the one to
    start with.
 3. Click into any text field, hold **Meta+M** (the Super or Windows key with
-   M), speak, and let go. The text appears there.
+   M), speak, and let go. The text appears there. On Windows the key is
+   **Ctrl+Alt+M**.
 
 The first time, a Wayland desktop asks you to allow the key and the pasting. The
 other pages of MicFloat let you change the key, turn pasting off (the text is
@@ -196,7 +268,8 @@ The search box of the Models page finds a model by its name, its language
 The list of models is built into MicFloat, so it is there without the
 internet. A model is downloaded from Hugging Face only when you press
 Download, in the form made for sherpa-onnx, and is kept in
-`~/.local/share/micfloat/models`. Every file is checked against the size and
+`~/.local/share/micfloat/models`, on Windows in
+`%LOCALAPPDATA%\micfloat\models`. Every file is checked against the size and
 the SHA-256 that MicFloat knows for it.
 
 What the licences ask of you: MIT and CC-BY-4.0 let you use a model for
@@ -236,10 +309,24 @@ sh install.sh    # installs target/release/micfloat
 The first build downloads the sherpa-onnx speech library from its GitHub
 releases. It becomes part of the program.
 
+On Windows you need Rust and the "Desktop development with C++" part of the
+[Visual Studio Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/).
+The speech library has Microsoft's C library inside it, so MicFloat has to be
+built that way too. In PowerShell:
+
+```powershell
+$env:RUSTFLAGS = '-C target-feature=+crt-static'
+cargo test
+cargo build --release
+.\install.ps1    # installs target\release\micfloat.exe
+```
+
 ## What it needs to run
 
-These shared libraries. Most desktops have all of them already, and the .deb
-and the .rpm ask the package manager for them.
+On Windows, nothing but Windows itself.
+
+On Linux, these shared libraries. Most desktops have all of them already, and
+the .deb and the .rpm ask the package manager for them.
 
 | Library | Debian and Ubuntu package |
 |---|---|

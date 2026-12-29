@@ -1,0 +1,133 @@
+# Builds the release program for Windows, packs it and tries the installer on
+# it. release.yml publishes the zip, and test.yml calls this so that every pull
+# request gives a zip to try.
+name: Build for Windows
+
+on:
+  workflow_call:
+    inputs:
+      release:
+        description: Build for a release, with the tests and without a cache
+        type: boolean
+        default: false
+    outputs:
+      archive:
+        description: The name of the zip without its end, which is also the name of the artifact
+        value: ${{ jobs.build.outputs.archive }}
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  # The zip is called PROGRAM-<version>-TARGET.zip. install.ps1 has the same
+  # name at its top: change both together.
+  PROGRAM: micfloat
+  TARGET: x86_64-windows
+
+jobs:
+  build:
+    name: Build and try the installer
+    runs-on: windows-latest
+    timeout-minutes: 90
+    outputs:
+      archive: ${{ steps.names.outputs.archive }}
+    env:
+      # The speech library for Windows is built with the C library inside it, and
+      # everything that is linked with it has to be built the same way. The
+      # program then also runs without the Visual C++ package from Microsoft.
+      RUSTFLAGS: -C target-feature=+crt-static
+    steps:
+      # Git on Windows would change the line ends of the files, and some of them
+      # are compiled into the program.
+      - name: Keep the files as they are
+        run: git config --global core.autocrlf false
+
+      - name: Check out the code
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Name the zip
+        id: names
+        shell: bash
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
+          test -n "$version"
+          echo "archive=$PROGRAM-$version-$TARGET" >> "$GITHUB_OUTPUT"
+
+      - name: Install Rust
+        id: rust
+        shell: bash
+        run: |
+          rustup toolchain install stable --profile minimal --no-self-update
+          rustup default stable
+          echo "version=$(rustc --version | cut -d ' ' -f 2)" >> "$GITHUB_OUTPUT"
+
+      # A release is built from nothing.
+      - name: Reuse the compiled dependencies of an earlier run
+        if: ${{ !inputs.release }}
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            target
+          key: release-${{ runner.os }}-rust-${{ steps.rust.outputs.version }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: |
+            release-${{ runner.os }}-rust-${{ steps.rust.outputs.version }}-
+
+      # For a pull request, test.yml runs them.
+      - name: Run the tests
+        if: ${{ inputs.release }}
+        run: cargo test --locked
+
+      - name: Build the release program
+        run: cargo build --release --locked
+
+      # Every one of these is a part of Windows 10. The C library of Microsoft
+      # (vcruntime140.dll, msvcp140.dll) is not, and must not come in unseen.
+      - name: Check the libraries that the program needs
+        shell: pwsh
+        run: |
+          $known = 'advapi32 bcrypt bcryptprimitives combase comctl32 dbghelp dwmapi dxgi gdi32 imm32 kernel32 mmdevapi ntdll ole32 oleaut32 setupapi shell32 user32 uxtheme winmm ws2_32 api-ms-win-shcore-scaling-l1-1-1' -split ' '
+          $studio = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -find 'VC\Tools\MSVC\*\bin\Hostx64\x64\dumpbin.exe' | Select-Object -Last 1
+          $lines = & $studio /nologo /dependents "target\release\$env:PROGRAM.exe"
+          $needed = @($lines | ForEach-Object { if ($_ -match '^\s+(\S+)\.dll\s*$') { $Matches[1].ToLowerInvariant() } })
+          "It needs: $needed"
+          if ($needed.Count -eq 0) { throw 'dumpbin named no library at all.' }
+          $new = @($needed | Where-Object { $_ -notin $known -and $_ -notmatch '^api-ms-win-core-' })
+          if ($new) { throw "The program needs libraries that are not on the list: $new" }
+
+      - name: Pack the zip
+        shell: pwsh
+        env:
+          ARCHIVE: ${{ steps.names.outputs.archive }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory "dist\$env:ARCHIVE" | Out-Null
+          Copy-Item "target\release\$env:PROGRAM.exe", install.ps1, uninstall.ps1, LICENSE, THIRD-PARTY-LICENSES.txt, README.md "dist\$env:ARCHIVE"
+          Compress-Archive "dist\$env:ARCHIVE" "dist\$env:ARCHIVE.zip"
+          Get-ChildItem dist -Recurse -File | Select-Object Length, FullName
+
+      # Both ways of install.ps1, an update, releases that have to be refused and
+      # uninstall.ps1, in Windows PowerShell 5.1 and in PowerShell 7.
+      - name: Try the installer on the zip
+        shell: pwsh
+        timeout-minutes: 20
+        env:
+          ARCHIVE: ${{ steps.names.outputs.archive }}
+        run: packaging\windows\try-installer.ps1 "dist\$env:ARCHIVE.zip"
+
+      # Also when the trial failed, to look at what is in it. release.yml
+      # publishes only when all of this has passed.
+      - name: Keep the zip
+        if: ${{ !cancelled() && hashFiles('dist/*.zip') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.names.outputs.archive }}
+          path: dist/*.zip
+          if-no-files-found: error
+          retention-days: 30

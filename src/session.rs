@@ -8,7 +8,7 @@ use iced::futures::channel::mpsc::UnboundedSender;
 
 use crate::audio::{MAX_LENGTH, MicEvent, Recorder};
 use crate::engine::{self, Engine};
-use crate::linux::delivery::{Delivery, Outcome};
+use crate::platform::delivery::{Delivery, Outcome};
 use crate::listen::Listener;
 use crate::meter::Level;
 use crate::pill_motion::Update;

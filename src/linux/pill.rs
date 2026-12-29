@@ -3,8 +3,8 @@
 //! the surface, tells them the time, and takes the clicks.
 //!
 //! Here the surface is a layer-shell one. On a desktop without layer-shell
-//! it is an X11 window, made in `x11::pill`, which shares with this file
-//! what a click means.
+//! it is an X11 window, made in `x11::pill`. What a click means is in
+//! `pill_window`, for both.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 use iced::futures::channel::mpsc::UnboundedReceiver;
 use iced::widget::canvas::{self, Canvas, Frame};
 use iced::{
-    Color, Element, Event, Length, Point, Rectangle, Renderer, Size, Task, Theme, Vector, mouse,
+    Color, Element, Event, Length, Rectangle, Renderer, Task, Theme, Vector, mouse,
     window,
 };
 use iced_layershell::actions::{
@@ -25,8 +25,9 @@ use iced_layershell::settings::{LayerShellSettings, Settings};
 
 use super::{color_scheme, desktop, x11};
 use crate::meter::Level;
-use crate::pill_look::{self, Look, Pointer};
+use crate::pill_look::{self, Look};
 use crate::pill_motion::{Motion, Update, Voice};
+use crate::pill_window::{Target, pointer_at, target_at};
 use crate::settings::{self, PillColor, PillPosition, Side};
 use crate::timing;
 
@@ -47,35 +48,6 @@ pub fn run(
         return x11::pill::run(updates, level, chosen, on_finish, on_cancel);
     }
     on_layer_shell(updates, level, chosen, on_finish, on_cancel).map_err(|error| error.to_string())
-}
-
-/// What a click does at a place of the pill, counted from its top left
-/// corner. Nothing outside the pill, and nothing in a pill that is on its
-/// way out.
-pub(super) fn target_at(look: &Look, motion: &Motion, pill: Size, at: Point) -> Option<Target> {
-    if !Rectangle::with_size(pill).contains(at) || !motion.stays() {
-        // A pill that shrinks away is done with clicks.
-        None
-    } else if look.is_on_cancel(at.x, pill) {
-        Some(Target::Cancel)
-    } else {
-        // The bars do nothing once the recording is over.
-        motion.takes_finish().then_some(Target::Finish)
-    }
-}
-
-/// How the pill is drawn for a pointer at that place. Nothing as the place
-/// means that the pointer is somewhere else.
-pub(super) fn pointer_at(look: &Look, motion: &Motion, pill: Size, at: Option<Point>) -> Pointer {
-    let Some(at) = at else {
-        return Pointer::Away;
-    };
-    match target_at(look, motion, pill, at) {
-        Some(Target::Finish) => Pointer::OnBars,
-        Some(Target::Cancel) => Pointer::OnCancel,
-        None if Rectangle::with_size(pill).contains(at) => Pointer::Over,
-        None => Pointer::Away,
-    }
 }
 
 /// The pill as a layer-shell surface.
@@ -209,13 +181,6 @@ struct Pill {
     cancelled: Arc<Mutex<bool>>,
     on_finish: Rc<dyn Fn()>,
     on_cancel: Rc<dyn Fn()>,
-}
-
-/// The two parts of the pill that can be clicked.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub(super) enum Target {
-    Finish,
-    Cancel,
 }
 
 impl Pill {

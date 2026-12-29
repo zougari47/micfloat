@@ -10,19 +10,17 @@ pub mod presses;
 pub mod remote;
 pub mod status;
 
-use std::ffi::CString;
-use std::os::unix::ffi::OsStrExt;
-use std::os::unix::process::CommandExt;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use crate::linux::instance::{self, Claim};
-use crate::linux::key::{self, Closed, Key, News, Problem};
-use crate::linux::{self, Wake, wait_for};
+use crate::platform::instance::{self, Claim};
+use crate::platform::key::{self, Closed, Key, News, Problem};
+use crate::platform::leaving::{leave, leave_no_files, leave_on_signals};
+use crate::platform::{self, Wake, on_its_own, wait_for};
 use crate::settings::Settings;
 use crate::timing;
 use presses::{Action, Event, Presses};
@@ -74,8 +72,9 @@ pub fn run() -> Result<i32, String> {
         Ok(Claim::Told) => return Ok(0),
         Err(error) => return Err(format!("could not check for a running helper: {error}")),
     };
-    let program = linux::program().map_err(|error| error.to_string())?.to_path_buf();
-    leave_no_files(instance.socket());
+    let program = platform::program().map_err(|error| error.to_string())?.to_path_buf();
+    let files = [Some(instance.socket().to_path_buf()), status::path().ok()];
+    leave_no_files(&files.into_iter().flatten().collect::<Vec<_>>());
 
     let wake = Arc::new(Wake::new().map_err(|error| error.to_string())?);
     let configure = Arc::new(AtomicBool::new(false));
@@ -231,7 +230,7 @@ impl Helper {
             }
             // The helper may sleep for hours now. The code that just ran
             // need not stay in memory for that.
-            crate::linux::forget_what_was_read();
+            platform::forget_what_was_read();
             let patience = self
                 .bind_at
                 .map(|at| at.saturating_duration_since(Instant::now()));
@@ -261,7 +260,8 @@ impl Helper {
                     "micfloat: {reason}, trying again in {} s",
                     self.wait.as_secs()
                 );
-                Status::Starting.write();
+                let refused = Status::Ready(String::new());
+                if key::SHOWS_A_REFUSAL { refused } else { Status::Starting }.write();
                 self.bind_at = Some(Instant::now() + self.wait);
                 self.wait = (self.wait * 2).min(LONGEST_WAIT);
                 Ok(())
@@ -320,11 +320,8 @@ impl Helper {
         if instance::launch_meets_dictation() {
             return false;
         }
-        let dictation = Command::new(&self.program)
-            .stdin(Stdio::null())
-            // The user's Ctrl+C in the helper's terminal is not for it.
-            .process_group(0)
-            .spawn();
+        // The user's Ctrl+C in the helper's terminal is not for it.
+        let dictation = on_its_own(Command::new(&self.program).stdin(Stdio::null())).spawn();
         let mut dictation = match dictation {
             Ok(dictation) => dictation,
             Err(error) => {
@@ -343,7 +340,7 @@ impl Helper {
         thread::spawn(move || {
             let _ = dictation.wait();
             ended.store(true, Ordering::Relaxed);
-            crate::linux::forget_what_was_read();
+            platform::forget_what_was_read();
         });
         true
     }
@@ -382,58 +379,15 @@ impl Helper {
         }
         if let Err(error) = self.shortcuts.configure() {
             eprintln!("micfloat: could not show the key's settings: {error}");
-            open_kde_shortcuts();
+            key::open_settings();
         }
         Ok(())
     }
 }
 
-/// For a KDE whose portal is too old to show the page itself.
-fn open_kde_shortcuts() {
-    match Command::new("systemsettings").arg("kcm_keys").spawn() {
-        Ok(mut settings) => drop(thread::spawn(move || settings.wait())),
-        Err(error) => eprintln!("micfloat: could not open the system settings: {error}"),
-    }
-}
-
-/// The files to take away when the helper ends.
-static FILES: OnceLock<Vec<CString>> = OnceLock::new();
-
-fn leave_no_files(socket: &Path) {
-    let name = |path: &Path| CString::new(path.as_os_str().as_bytes()).ok();
-    let status = status::path().ok();
-    let files = [name(socket), status.as_deref().and_then(name)];
-    let _ = FILES.set(files.into_iter().flatten().collect());
-}
-
 fn remove_status() {
     if let Ok(path) = status::path() {
         let _ = std::fs::remove_file(path);
-    }
-}
-
-/// Ends the helper at once, from any thread, and leaves no file behind. A
-/// dictation that runs goes on: it is a program of its own.
-fn leave(code: i32) -> ! {
-    for file in FILES.get().into_iter().flatten() {
-        // SAFETY: the name is a C string that lives as long as the program.
-        unsafe { libc::unlink(file.as_ptr()) };
-    }
-    crate::linux::quit(code)
-}
-
-/// Ends the helper in the same clean way when it is told to stop: by the
-/// desktop at logout, by `kill`, or by Ctrl+C in a terminal.
-fn leave_on_signals() {
-    extern "C" fn on_signal(_: libc::c_int) {
-        // Only `unlink` and `_exit` are called, which is safe in a signal
-        // handler, and the list of files is not changed any more.
-        leave(0);
-    }
-    let handler = on_signal as extern "C" fn(libc::c_int) as libc::sighandler_t;
-    for signal in [libc::SIGTERM, libc::SIGINT, libc::SIGHUP] {
-        // SAFETY: the handler is a function that lives as long as the program.
-        unsafe { libc::signal(signal, handler) };
     }
 }
 

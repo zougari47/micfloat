@@ -4,7 +4,7 @@ use std::fs;
 use std::io;
 use std::path::PathBuf;
 
-use crate::linux::instance;
+use crate::platform::instance;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Status {

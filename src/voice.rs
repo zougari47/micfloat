@@ -5,7 +5,7 @@
 use sherpa_onnx::{SileroVadModelConfig, VadModelConfig, VoiceActivityDetector};
 
 use crate::audio::MODEL_RATE;
-use crate::linux;
+use crate::platform;
 
 static MODEL: &[u8] = include_bytes!("../assets/silero-vad/silero_vad.onnx");
 
@@ -25,7 +25,7 @@ pub struct Detector(VoiceActivityDetector);
 impl Detector {
     pub fn load() -> Result<Self, String> {
         // The library only reads models from a path.
-        let (_file, path) = linux::memory_file(MODEL)
+        let (_file, path) = platform::memory_file(MODEL)
             .map_err(|error| format!("could not unpack the voice detector: {error}"))?;
         let config = VadModelConfig {
             silero_vad: SileroVadModelConfig {

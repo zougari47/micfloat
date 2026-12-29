@@ -2,7 +2,6 @@
 //! and off, and whose state it shows.
 
 use std::io;
-use std::os::unix::process::CommandExt;
 use std::process::{Command, Stdio};
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::thread;
@@ -10,7 +9,7 @@ use std::time::Duration;
 
 use super::status::Status;
 use super::{CONFIGURE, QUIT};
-use crate::linux::{self, autostart, instance};
+use crate::platform::{self, autostart, instance};
 
 /// How often `watch` looks at the helper.
 const WATCH_INTERVAL: Duration = Duration::from_secs(1);
@@ -57,14 +56,10 @@ pub fn turn_on() -> io::Result<()> {
         return Ok(());
     }
     // As a program of its own, which stays when the Settings are closed.
-    let helper = Command::new(linux::program()?)
-        .arg("helper")
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .process_group(0)
-        .spawn()?;
+    let mut helper = Command::new(platform::program()?);
+    helper.arg("helper").stdin(Stdio::null()).stdout(Stdio::null());
+    let mut helper = platform::on_its_own(&mut helper).spawn()?;
     // Waiting for it leaves no dead process behind.
-    let mut helper = helper;
     thread::spawn(move || helper.wait());
     Ok(())
 }

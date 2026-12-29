@@ -3,8 +3,7 @@ use iced::{Color, Element, Length, alignment};
 
 use super::{Context, Page};
 use crate::helper::status::Status;
-use crate::linux::desktop::{self, Desktop};
-use crate::linux::{self, key};
+use crate::platform::key;
 use crate::settings::{Settings, ShortcutMode};
 use crate::settings_window::widgets::{self, Choice, Role};
 use crate::settings_window::{Message, ShortcutAction, look};
@@ -49,33 +48,6 @@ const MODES: [Mode; 3] = [
 
 /// Wide enough for the longest name of a mode.
 const MODE_WIDTH: f32 = 92.0;
-
-/// For desktops and users without the helper.
-const WITHOUT_HELPER: &str = "You can still dictate with a key of your choice: in the system\u{2019}s \
-     shortcut settings, give MicFloat\u{2019}s \u{201c}Start dictation\u{201d} a key. Press it \
-     to start and again when you are done.";
-
-/// The same for a desktop whose shortcut settings do not list what a
-/// program offers, such as GNOME: there a key runs a command.
-fn without_helper() -> String {
-    if desktop::current() == Ok(Desktop::LayerShell) {
-        return WITHOUT_HELPER.into();
-    }
-    let program = linux::program().map_or_else(
-        |_| "micfloat".to_owned(),
-        |program| program.display().to_string(),
-    );
-    format!(
-        "You can still dictate with a key of your choice: in the keyboard settings of your \
-         desktop, add a custom shortcut that runs the command {program}. Press it to start \
-         and again when you are done."
-    )
-}
-
-/// Where the key is changed in a session whose desktop does not keep it.
-const KEY_IN_SETTINGS: &str = "The key is Super+M, or the one that the line \
-     key = \u{201c}Ctrl+Alt+D\u{201d} names under [shortcut] in \
-     ~/.config/micfloat/settings.toml. Switch the shortcut off and on after you change it.";
 
 fn toggle_paste(settings: &mut Settings) {
     settings.paste_automatically = !settings.paste_automatically;
@@ -141,14 +113,14 @@ fn view(context: &Context) -> Element<'static, Message> {
     );
     if !shortcut.enabled {
         parts.push(widgets::card(look, vec![switch]));
-        parts.push(widgets::line(without_helper(), look.faint));
+        parts.push(widgets::line(key::without_helper(), look.faint));
         return widgets::page(parts);
     }
     let button = button(context).map(|label| (label, focused()));
     let key = key_row(context, button);
     if unsupported(context) {
         parts.push(widgets::card(look, vec![switch, key]));
-        parts.push(widgets::line(without_helper(), look.faint));
+        parts.push(widgets::line(key::without_helper(), look.faint));
         return widgets::page(parts);
     }
     let modes = MODES.iter().map(|mode| Choice {
@@ -166,7 +138,7 @@ fn view(context: &Context) -> Element<'static, Message> {
             look.faint,
         ));
     } else if !key::desktop_keeps_it() {
-        parts.push(widgets::line(KEY_IN_SETTINGS, look.faint));
+        parts.push(widgets::line(key::KEY_IN_SETTINGS, look.faint));
     }
     widgets::page(parts)
 }
@@ -244,20 +216,14 @@ fn status(context: &Context) -> (&'static str, Color) {
         return ("Starting\u{2026}", look.muted);
     };
     if helper.unsupported() {
-        let words = "This desktop cannot give MicFloat a key that works in every window.";
-        return (words, look.error);
+        return (key::NO_KEY, look.error);
     }
     if !helper.running {
         return ("The helper is not running.", look.error);
     }
     match &helper.status {
-        None | Some(Status::Starting | Status::Unsupported) => {
-            ("Waiting for your desktop\u{2026}", look.muted)
-        }
-        Some(Status::Asking) => (
-            "Your desktop is asking you to confirm the key. Look for its window.",
-            look.ink,
-        ),
+        None | Some(Status::Starting | Status::Unsupported) => (key::WAITING, look.muted),
+        Some(Status::Asking) => (key::ASKING, look.ink),
         Some(Status::Ready(key)) if key.is_empty() && !key::desktop_keeps_it() => (
             "The key could not be taken: another program has it, or its name is not a key.",
             look.error,

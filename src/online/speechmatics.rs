@@ -151,7 +151,11 @@ fn read<T: DeserializeOwned>(answer: Result<Response, ureq::Error>) -> Result<T,
         .into_string()
         .map_err(|error| Failure::NoConnection(format!("{url}: {error}")))?;
     serde_json::from_str(&text).map_err(|error| {
-        Failure::Failed(format!("{url} gave an answer that makes no sense: {error}"))
+        // Without the words of the error: they can quote the transcript.
+        let (kind, line, column) = (error.classify(), error.line(), error.column());
+        Failure::Failed(format!(
+            "{url} gave an answer that makes no sense: {kind:?} error at line {line}, column {column}"
+        ))
     })
 }
 
@@ -465,6 +469,24 @@ mod tests {
             assert!(!words.contains(KEY), "{words}");
             assert_eq!(server.asked(), ["POST /jobs"]);
         }
+    }
+
+    #[test]
+    fn a_key_that_cannot_be_sent_is_not_in_the_details() {
+        let server = Server::start(|_| (200, "{}".into()));
+        let key = format!("{KEY}\nand more");
+        let client = Client::patient(server.url.clone(), key, Patience::default());
+        let failure = client.transcribe(WAV).unwrap_err();
+        let words = format!("{failure} {failure:?}");
+        assert!(!words.contains(KEY), "{words}");
+    }
+
+    #[test]
+    fn a_transcript_that_makes_no_sense_is_not_in_the_details() {
+        let answer = Ok(Response::new(200, "OK", r#"{"results":"private words"}"#).unwrap());
+        let failure = read::<Transcript>(answer).err().unwrap();
+        let words = format!("{failure} {failure:?}");
+        assert!(words.contains("line 1") && !words.contains("private"), "{words}");
     }
 
     #[test]

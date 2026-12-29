@@ -19,14 +19,14 @@ use std::sync::Mutex;
 use iced::futures::channel::mpsc::unbounded;
 use iced::keyboard::{self, Key, key::Named};
 use iced::widget::{Space, button, column, container, operation, row, scrollable, text};
-use iced::window::{self, settings::PlatformSpecific};
+use iced::window;
 use iced::{Element, Event, Length, Size, Subscription, Task, Theme, event, mouse, theme};
 
 use crate::download;
 use crate::helper::remote::{self, Seen, Watch};
-use crate::linux::instance::{self, Claim};
-use crate::linux::key_file::KeyFile;
-use crate::linux::{self, APP_ID, color_scheme};
+use crate::platform::instance::{self, Claim};
+use crate::platform::key_file::KeyFile;
+use crate::platform::{self, APP_ID, color_scheme};
 use crate::settings::{Settings, ShortcutMode};
 use key_form::KeyForm;
 use library::{Action, Library};
@@ -158,7 +158,7 @@ pub fn run(page: Option<&str>) -> Result<i32, String> {
         });
         let state = State {
             settings,
-            library: Library::new(linux::models_dir(), downloads.clone()),
+            library: Library::new(platform::models_dir(), downloads.clone()),
             list: ModelList::default(),
             words: WordList::default(),
             pill: PillForm::default(),
@@ -171,7 +171,12 @@ pub fn run(page: Option<&str>) -> Result<i32, String> {
             problem: None,
         };
         let messages = messages.lock().unwrap().take();
-        (state, messages.map_or_else(Task::none, Task::stream))
+        let messages = messages.map_or_else(Task::none, Task::stream);
+        // The window is open when this runs.
+        let dress = window::latest()
+            .and_then(|window| window::run(window, platform::dress_window))
+            .discard();
+        (state, Task::batch([dress, messages]))
     };
 
     iced::application(boot, State::update, State::view)
@@ -199,10 +204,7 @@ pub fn run(page: Option<&str>) -> Result<i32, String> {
         .window(window::Settings {
             size: SIZE,
             min_size: Some(MIN_SIZE),
-            platform_specific: PlatformSpecific {
-                application_id: APP_ID.into(),
-                ..PlatformSpecific::default()
-            },
+            platform_specific: platform::app_window(),
             ..window::Settings::default()
         })
         .settings(iced::Settings {

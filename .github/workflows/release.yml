@@ -6,9 +6,9 @@ on:
     tags:
       - "v*"
 
+# Only the job that publishes may write.
 permissions:
-  # To create the release and upload its files.
-  contents: write
+  contents: read
 
 concurrency:
   group: release-${{ github.ref }}
@@ -20,24 +20,34 @@ env:
   #   micfloat-<version>-x86_64-linux.tar.gz   (PROGRAM-<version>-TARGET)
   #   micfloat_<version>_amd64.deb
   #   micfloat-<version>-1.x86_64.rpm
-  #   SHA256SUMS                               (CHECKSUMS), which lists the three
+  #   micfloat-<version>-x86_64-windows.zip
+  #   SHA256SUMS                               (CHECKSUMS), which lists the four
   # install.sh has the names of the archive and of SHA256SUMS at its top:
   # change both together. packaging/linux/build-packages.sh names the two
-  # packages, and the first step asks it for the names.
+  # packages, and the first step asks it for the names. The zip gets its name in
+  # build-windows.yml, and install.ps1 has that name and SHA256SUMS at its top.
   PROGRAM: micfloat
   APP_ID: com.alpha.micfloat
   TARGET: x86_64-linux
   CHECKSUMS: SHA256SUMS
 
 jobs:
-  release:
-    name: Build and publish
+  windows:
+    name: Windows
+    uses: ./.github/workflows/build-windows.yml
+    with:
+      release: true
+
+  linux:
+    name: Build for Linux
     # The oldest Ubuntu that GitHub offers. A program built here runs on every
     # system with glibc 2.35 or newer; one built on a newer system would not
     # start on an older one. install.sh checks for this version (MIN_GLIBC),
     # and the two packages depend on it.
     runs-on: ubuntu-22.04
     timeout-minutes: 90
+    outputs:
+      version: ${{ steps.names.outputs.version }}
     steps:
       - name: Check out the code
         uses: actions/checkout@v5
@@ -129,6 +139,7 @@ jobs:
 
       # One line for each release file. install.sh looks for the line of the
       # archive. This fails if a file does not have the name from the first step.
+      # The last job adds the line of the zip for Windows.
       - name: Write the checksums of the release files
         env:
           ARCHIVE: ${{ steps.names.outputs.archive }}
@@ -303,16 +314,57 @@ jobs:
             "$zypper install --no-recommends --allow-unsigned-rpm /dist/$RPM" \
             "$zypper remove $PROGRAM"
 
+      - name: Keep the files for the last job
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: dist
+          if-no-files-found: error
+          retention-days: 14
+
+  # Runs only when both builds and everything that they try have passed.
+  publish:
+    name: Publish
+    needs: [linux, windows]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      # To create the release and upload its files.
+      contents: write
+    steps:
+      - name: Get the files for Linux
+        uses: actions/download-artifact@v4
+        with:
+          name: linux
+          path: dist
+
+      - name: Get the zip for Windows
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ needs.windows.outputs.archive }}
+          path: dist
+
+      # The files for Linux still have to be what the first job has written down.
+      - name: Add the zip to the checksums
+        env:
+          ZIP: ${{ needs.windows.outputs.archive }}.zip
+        run: |
+          cd dist
+          sha256sum --check --strict "$CHECKSUMS"
+          sha256sum "$ZIP" >> "$CHECKSUMS"
+          cat "$CHECKSUMS"
+          ls -l
+          # The four files and their checksums, and nothing else.
+          test "$(wc -l < "$CHECKSUMS")" -eq 4
+          test "$(ls | wc -l)" -eq 5
+
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          VERSION: ${{ steps.names.outputs.version }}
-          ARCHIVE: ${{ steps.names.outputs.archive }}
-          DEB: ${{ steps.names.outputs.deb }}
-          RPM: ${{ steps.names.outputs.rpm }}
+          VERSION: ${{ needs.linux.outputs.version }}
         run: |
-          set -- "$GITHUB_REF_NAME" "dist/$ARCHIVE.tar.gz" "dist/$DEB" "dist/$RPM" "dist/$CHECKSUMS" \
+          set -- "$GITHUB_REF_NAME" dist/* \
             --title "MicFloat $VERSION" --generate-notes --verify-tag
           # A version such as 1.1.0-rc1 is a pre-release: the one-line install
           # takes the latest release that is not one.

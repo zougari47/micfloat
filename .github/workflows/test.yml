@@ -1,5 +1,6 @@
-# Runs the tests of a pull request. Only the tests: the release program is
-# built by release.yml, when a version tag is pushed.
+# Runs the tests of a pull request, on Linux and on Windows, and builds the zip
+# for Windows, so that it can be tried on a real PC. The release program for
+# Linux is built by release.yml only, when a version tag is pushed.
 name: Tests
 
 on:
@@ -11,16 +12,20 @@ on:
       - "vendor/**"
       - "Cargo.toml"
       - "Cargo.lock"
+      - "build.rs"
       - "packaging/**"
+      - "install.ps1"
+      - "uninstall.ps1"
       - "THIRD-PARTY-LICENSES.txt"
       - ".github/workflows/test.yml"
+      - ".github/workflows/build-windows.yml"
 
 permissions:
   contents: read
 
 # A new push to a pull request stops the run of the push before it.
 concurrency:
-  group: tests-${{ github.event.pull_request.number }}
+  group: tests-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 env:
@@ -76,3 +81,81 @@ jobs:
       # static libraries, from the releases of k2-fsa/sherpa-onnx on GitHub.
       - name: Run the tests
         run: cargo test --locked
+
+  windows:
+    name: cargo test on Windows
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      # The speech library for Windows is built with the C library inside it, and
+      # everything that is linked with it has to be built the same way. The
+      # program then also runs without the Visual C++ package from Microsoft.
+      RUSTFLAGS: -C target-feature=+crt-static
+    steps:
+      # Git on Windows would change the line ends of the files, and some of them
+      # are compiled into the program.
+      - name: Keep the files as they are
+        run: git config --global core.autocrlf false
+
+      - name: Check out the code
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Install Rust
+        id: rust
+        shell: bash
+        run: |
+          rustup toolchain install stable --profile minimal --no-self-update
+          rustup default stable
+          echo "version=$(rustc --version | cut -d ' ' -f 2)" >> "$GITHUB_OUTPUT"
+
+      - name: Reuse the compiled dependencies of an earlier run
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            target
+          key: tests-${{ runner.os }}-rust-${{ steps.rust.outputs.version }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: |
+            tests-${{ runner.os }}-rust-${{ steps.rust.outputs.version }}-
+
+      - name: Run the tests
+        run: cargo test --locked
+
+      # The tests are a program of their own. This is the one that users get.
+      - name: Build the program
+        run: cargo build --locked
+
+      # No helper runs here, so the answer is "not running", with exit code 1.
+      - name: Ask the program something
+        shell: bash
+        run: |
+          answer="$(target/debug/micfloat.exe helper status)" || [ $? -eq 1 ]
+          echo "$answer"
+          [[ "$answer" == "not running"* ]]
+
+      # A test asks Windows about the manifest of the tests, which build.rs puts
+      # in the same way.
+      - name: Look for the manifest in the program
+        shell: bash
+        run: grep -qa 'PerMonitorV2, PerMonitor' target/debug/micfloat.exe
+
+      # For a person to look at. No test compares them.
+      - name: Take pictures of the windows
+        shell: pwsh
+        timeout-minutes: 10
+        run: packaging/windows/pictures.ps1 target/debug/micfloat.exe pictures
+
+      - name: Keep the pictures
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-pictures
+          path: pictures
+          retention-days: 5
+
+  windows-zip:
+    name: Windows zip
+    uses: ./.github/workflows/build-windows.yml

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Writes THIRD-PARTY-LICENSES.txt: the licences of everything that is inside
-the program, which most of them ask to go along with it.
+the program, which most of them ask to go along with it. One list serves the
+program for Linux and the one for Windows.
 
     python3 packaging/third-party-licences.py           writes the file
     python3 packaging/third-party-licences.py --check   fails if it is old
@@ -21,7 +22,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 TEXTS = ROOT / "packaging/licences"
 OUTPUT = ROOT / "THIRD-PARTY-LICENSES.txt"
-TARGET = "x86_64-unknown-linux-gnu"
+TARGETS = ["x86_64-unknown-linux-gnu", "x86_64-pc-windows-msvc"]
 RULE = "=" * 78
 
 # Inside the speech library, which sherpa-onnx-sys links in: name, licence, and
@@ -48,6 +49,7 @@ WITHOUT_FILE = {
     "layershellev": "exwlshelleventloop",
     "waycrate_xkbkeycode": "exwlshelleventloop",
     "iced_": "crate:iced",
+    "clipboard-win": "crate:error-code",
     "lyon": "lyon",
     "profiling": "profiling",
     "dasp_sample": "dasp_sample",
@@ -72,8 +74,10 @@ def files_of(folder):
 
 def crates():
     """(name, licence, files) of every crate that is built into the program."""
-    tree = cargo("tree", "-e", "normal", "--prefix", "none", "--target", TARGET, "-f", "{p}")
-    used = {tuple(line.split()[:2]) for line in tree.splitlines() if line.strip()}
+    used = set()
+    for target in TARGETS:
+        tree = cargo("tree", "-e", "normal", "--prefix", "none", "--target", target, "-f", "{p}")
+        used |= {tuple(line.split()[:2]) for line in tree.splitlines() if line.strip()}
     packages = json.loads(cargo("metadata", "--format-version", "1"))["packages"]
     folders = {p["name"]: Path(p["manifest_path"]).parent for p in packages}
     for package in sorted(packages, key=lambda p: (p["name"], p["version"])):
@@ -112,7 +116,8 @@ def document():
                 names.append(name)
     lines = [
         "MicFloat is under the MIT licence: see LICENSE. The program also holds the",
-        "work of others, listed here. Their licences follow the list.",
+        "work of others, listed here. Their licences follow the list. Some of it is",
+        "only in the program for Linux, or only in the one for Windows.",
         "",
         *parts,
     ]

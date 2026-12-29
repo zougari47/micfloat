@@ -8,8 +8,8 @@ use iced::futures::channel::mpsc::UnboundedSender;
 
 use super::Message;
 use super::word_list::Outcome;
-use crate::linux;
-use crate::linux::key_file::KeyFile;
+use crate::platform;
+use crate::platform::key_file::KeyFile;
 use crate::online::{self, Failure, Provider};
 use crate::settings::{Settings, Transcription};
 
@@ -118,7 +118,7 @@ impl KeyForm {
                 outcome.focus = Some(FIELD);
             }
             Action::ShowOrHide => self.shown = !self.shown,
-            Action::GetKey => linux::open_link(online::KEY_PAGE),
+            Action::GetKey => platform::open_link(online::KEY_PAGE),
             Action::Check if !self.has_key() => {
                 self.note = Some(Note::NeedsKey);
                 outcome.focus = Some(FIELD);

@@ -4,6 +4,8 @@
 //! know which of the two it is.
 
 use std::os::fd::RawFd;
+use std::process::Command;
+use std::thread;
 
 pub use super::shortcuts::{Closed, News, Problem};
 use super::shortcuts::Shortcuts;
@@ -19,6 +21,51 @@ pub enum Key {
 /// window for changing it. Else the key is the one named in the settings.
 pub fn desktop_keeps_it() -> bool {
     !desktop::current().is_ok_and(|desktop| desktop.keys_through_x11())
+}
+
+/// Whether the Settings window says that the key could not be taken while
+/// the helper tries again. Here the desktop may only be slow to start.
+pub const SHOWS_A_REFUSAL: bool = false;
+
+/// Where the key is changed in a session whose desktop does not keep it.
+pub const KEY_IN_SETTINGS: &str = "The key is Super+M, or the one that the line \
+     key = \u{201c}Ctrl+Alt+D\u{201d} names under [shortcut] in \
+     ~/.config/micfloat/settings.toml. Switch the shortcut off and on after you change it.";
+
+/// What the Settings window says of a desktop that has no such key, of one
+/// that has not answered yet, and of one that asks the user.
+pub const NO_KEY: &str = "This desktop cannot give MicFloat a key that works in every window.";
+pub const WAITING: &str = "Waiting for your desktop\u{2026}";
+pub const ASKING: &str = "Your desktop is asking you to confirm the key. Look for its window.";
+
+/// For desktops and users without the helper.
+const WITHOUT_HELPER: &str = "You can still dictate with a key of your choice: in the system\u{2019}s \
+     shortcut settings, give MicFloat\u{2019}s \u{201c}Start dictation\u{201d} a key. Press it \
+     to start and again when you are done.";
+
+/// The same for a desktop whose shortcut settings do not list what a
+/// program offers, such as GNOME: there a key runs a command.
+pub fn without_helper() -> String {
+    if desktop::current() == Ok(desktop::Desktop::LayerShell) {
+        return WITHOUT_HELPER.into();
+    }
+    let program = super::program().map_or_else(
+        |_| "micfloat".to_owned(),
+        |program| program.display().to_string(),
+    );
+    format!(
+        "You can still dictate with a key of your choice: in the keyboard settings of your \
+         desktop, add a custom shortcut that runs the command {program}. Press it to start \
+         and again when you are done."
+    )
+}
+
+/// For a KDE whose portal is too old to show the page itself.
+pub fn open_settings() {
+    match Command::new("systemsettings").arg("kcm_keys").spawn() {
+        Ok(mut settings) => drop(thread::spawn(move || settings.wait())),
+        Err(error) => eprintln!("micfloat: could not open the system settings: {error}"),
+    }
 }
 
 impl Key {

@@ -14,6 +14,7 @@ pub mod key;
 pub mod key_file;
 pub mod keyboard;
 mod kwin_keys;
+pub mod leaving;
 pub mod pill;
 pub mod portal;
 pub mod shortcuts;
@@ -31,6 +32,8 @@ use std::sync::OnceLock;
 use std::thread;
 use std::time::Duration;
 
+use iced::window::{Window, settings::PlatformSpecific};
+
 /// The name the desktop knows the app by. There has to be an installed desktop
 /// file with this name: see `packaging/linux`.
 pub const APP_ID: &str = "com.alpha.micfloat";
@@ -39,6 +42,10 @@ pub const APP_ID: &str = "com.alpha.micfloat";
 pub fn data_dir() -> Option<PathBuf> {
     base_dir("XDG_DATA_HOME", ".local/share")
 }
+
+/// What to say when `models_dir` finds no place, to a user and in a terminal.
+pub const NO_HOME: &str = "There is no home directory to keep models in.";
+pub const NO_MODELS_DIR: &str = "neither MICFLOAT_MODEL_DIR nor HOME is set";
 
 /// Where the speech models are installed, each in a directory of its own.
 pub fn models_dir() -> Option<PathBuf> {
@@ -103,13 +110,28 @@ fn startable(named: PathBuf, exists: impl Fn(&Path) -> bool) -> PathBuf {
     }
 }
 
+/// Makes a program that is about to be started one of its own: Ctrl+C in the
+/// terminal of this one is not for it.
+pub fn on_its_own(program: &mut Command) -> &mut Command {
+    program.process_group(0)
+}
+
+/// What the Settings window tells the desktop about itself.
+pub fn app_window() -> PlatformSpecific {
+    PlatformSpecific {
+        application_id: APP_ID.into(),
+        ..PlatformSpecific::default()
+    }
+}
+
+/// Does for the open Settings window what iced leaves undone. Nothing here:
+/// the desktop finds the icon through the desktop file.
+pub fn dress_window(_window: &dyn Window) {}
+
 /// Opens the Settings window on the given page, as a program of its own that
 /// stays when this one ends.
 pub fn open_settings(page: &str) -> io::Result<()> {
-    Command::new(program()?)
-        .args(["settings", page])
-        .stdin(Stdio::null())
-        .process_group(0)
+    on_its_own(Command::new(program()?).args(["settings", page]).stdin(Stdio::null()))
         .spawn()
         .map(drop)
 }

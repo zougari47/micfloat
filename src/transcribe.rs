@@ -213,7 +213,7 @@ mod tests {
             let config = config(&installed(&dir, model.kind, None), THREADS);
             let config = config.unwrap_or_else(|error| panic!("{}: {error}", model.id));
             let tokens = config.model_config.tokens.unwrap();
-            assert!(tokens.ends_with("/tokens.txt"), "{tokens}");
+            assert!(Path::new(&tokens).ends_with("tokens.txt"), "{tokens}");
             assert_eq!(config.model_config.num_threads, THREADS);
             // A folder that is not from the catalogue is known by the same files.
             assert_eq!(kind_in(&dir), Some(model.kind), "{}", model.id);
@@ -231,8 +231,9 @@ mod tests {
         let told = config_for(Some("fr")).model_config;
         assert_eq!(told.whisper.language.as_deref(), Some("fr"));
         assert_eq!(told.whisper.task.as_deref(), Some("transcribe"));
-        assert!(told.whisper.encoder.unwrap().ends_with("/encoder.int8.onnx"));
-        assert!(told.whisper.decoder.unwrap().ends_with("/decoder.int8.onnx"));
+        let is = |path: Option<String>, name| path.is_some_and(|path| Path::new(&path).ends_with(name));
+        assert!(is(told.whisper.encoder, "encoder.int8.onnx"));
+        assert!(is(told.whisper.decoder, "decoder.int8.onnx"));
         // Only Whisper got files.
         assert_eq!(told.moonshine.encoder, None);
         assert_eq!(told.transducer.encoder, None);

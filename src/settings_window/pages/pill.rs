@@ -3,6 +3,7 @@ use iced::{Element, Length, Size, alignment};
 
 use super::{Context, Page};
 use crate::pill_look;
+use crate::platform::color_scheme;
 use crate::settings::{
     Pill, PillAnimation, PillColor, PillPosition, PillSize, Rgb, Side, Transparency,
 };
@@ -71,14 +72,12 @@ const PLACE_MARK: Size = Size::new(16.0, 6.0);
 const BARS_SEEN: f32 = 2.0;
 const HARD_TO_SEE: &str = "These bars are hard to see on this background.";
 const NEXT_TIME: &str = "The next dictation shows what you chose.";
-const AUTO: &str = "Auto follows your desktop: cream when it is light, graphite when it is dark. \
-                    The next dictation shows what you chose.";
 
 /// The words under the page. Only Auto needs explaining.
-fn note(color: PillColor) -> &'static str {
+fn note(color: PillColor) -> String {
     match color {
-        PillColor::Auto => AUTO,
-        _ => NEXT_TIME,
+        PillColor::Auto => format!("{} {NEXT_TIME}", color_scheme::AUTO),
+        _ => NEXT_TIME.into(),
     }
 }
 
@@ -401,7 +400,11 @@ mod tests {
 
     #[test]
     fn the_note_explains_auto_only_while_auto_is_chosen() {
-        assert!(note(PillColor::Auto).starts_with("Auto follows your desktop"));
+        assert!(note(PillColor::Auto).starts_with(if cfg!(windows) {
+            "Auto follows Windows"
+        } else {
+            "Auto follows your desktop"
+        }));
         assert!(note(PillColor::Auto).ends_with(NEXT_TIME));
         for (color, name) in COLORS {
             if color != PillColor::Auto {
