@@ -71,15 +71,21 @@ for look in light dark; do
     close_settings
 done
 
-# In one run the window of TextEdit was grey behind the pill, as if it did not
-# get the keys, after a Settings window had been ended. Each pair of pictures
-# shows whether it is grey before the pill comes or only with it.
-look light
-for round in 1 2 3 4 5; do
+# In two runs the window of TextEdit was grey behind the pill, as if it did not
+# get the keys. TextEdit had one window then, a Settings window had been ended
+# and the look had changed. Each pair of pictures shows whether the window is
+# grey before the pill comes or only with it.
+killall TextEdit || true
+sleep 2
+page=$(mktemp -d)/round.txt
+echo "one window" > "$page"
+open -a TextEdit "$page"
+sleep 3
+for round in 1 2 3 4; do
     "$program" settings General &
     sleep 4
     close_settings
-    sleep 1
+    if [ $((round % 2)) = 1 ]; then look dark; else look light; fi
     take "round-$round-before"
     "$program" pill 2 | while read -r state; do
         if [ "$state" = speaking ]; then
