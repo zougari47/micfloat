@@ -4,14 +4,14 @@
 
 Speak, and the words are typed where you were working.
 
-MicFloat is a dictation app for Linux and Windows. Hold a key, speak, let go: a small pill
+MicFloat is a dictation app for Linux, Windows and macOS. Hold a key, speak, let go: a small pill
 on the screen shows that it listens, and the text is pasted into the app you
 are using. Your voice is turned into text on your own computer.
 
 ## Install
 
-On Linux there are three ways. Take one of them, and stay with it. For Windows
-there is [one](#windows).
+On Linux there are three ways. Take one of them, and stay with it. There is one
+for [Windows](#windows) and one for [macOS](#macos).
 
 ### Any Linux: one line
 
@@ -104,6 +104,39 @@ and **Run anyway** starts it. Smart App Control, which some Windows 11 PCs have
 on, can block MicFloat without such a choice. A PC of a company or a school may
 allow neither. The installer changes none of these protections.
 
+### macOS
+
+The macOS version is new, and nobody has dictated with it on a real Mac yet: see
+[macOS](#macos-1). It comes with the first release that has a file for macOS on
+the [Releases page](https://github.com/zougari47/micfloat/releases). It needs a
+Mac with Apple Silicon (M1 or newer) and macOS 11 or newer.
+
+Open Terminal and run the same line as on Linux:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/zougari47/micfloat/main/install.sh | sh
+```
+
+This installs MicFloat for you only, without `sudo`. The app goes to
+`~/Applications`, the folder Applications in your home folder, and the command
+`micfloat` to `~/.local/bin`. If your terminal does not look there, the script
+shows the line that changes it. The script downloads the latest release and
+checks its SHA-256 before it unpacks anything.
+
+- **A certain version:** put `-s -- 1.0.0` after `sh`.
+- **Update:** run the install line again. If the new version does not start, the
+  old one is put back. macOS takes the new version for another app and may ask
+  for the permissions again: see [macOS](#macos-1).
+- **By hand:** download `micfloat-<version>-aarch64-macos.tar.gz` from the
+  Releases page, unpack it, and run `sh install.sh` in its folder.
+
+MicFloat is not signed by a developer that Apple knows. So macOS blocks an app
+that came through a browser, as in the way by hand. If you trust it, open it
+once, then go to **System Settings > Privacy & Security** and press **Open
+Anyway**: [Apple describes it](https://support.apple.com/guide/mac-help/mh40616/mac).
+A Mac of a company or a school may not allow that. The installer changes none of
+these protections.
+
 ## Uninstall
 
 On Linux, take the line of the way that you installed it:
@@ -139,6 +172,15 @@ irm https://raw.githubusercontent.com/zougari47/micfloat/main/uninstall.ps1 | ie
 Settings, key and models stay here too. To remove them as well, run
 `$env:MICFLOAT_PURGE = 1` first, in the same terminal.
 
+On macOS, close MicFloat's window and run in Terminal:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/zougari47/micfloat/main/uninstall.sh | sh
+```
+
+Settings, key and models stay in `~/Library/Application Support/micfloat`. To
+remove them too, put `-s -- --purge` after `sh`.
+
 ## Supported systems
 
 | System | State |
@@ -148,8 +190,10 @@ Settings, key and models stay here too. To remove them as well, run
 | GNOME on Wayland | Should work, not tested. See [GNOME](#gnome) |
 | X11 sessions, with any desktop | Should work, tried only in a test display. See [X11 sessions](#x11-sessions) |
 | Windows 10 and 11 | Should work, tried only by automatic tests. See [Windows](#windows-1) |
+| macOS 11 and newer, on Apple Silicon | Should work, tried only by automatic tests on macOS 15. See [macOS](#macos-1) |
 
-MicFloat needs a 64-bit Intel or AMD PC (x86_64). A Linux system has to be as new
+On Linux and Windows MicFloat needs a 64-bit Intel or AMD PC (x86_64). On a Mac it
+needs Apple Silicon: there is no version for Macs with an Intel processor. A Linux system has to be as new
 as Ubuntu 22.04, Debian 12 or Fedora 36 (glibc 2.35).
 
 On a Linux desktop without the GlobalShortcuts portal you can still dictate with a
@@ -223,17 +267,45 @@ Every change is built and tested on a Windows machine of GitHub, with the
 installer. No one has dictated with it on a real Windows PC yet. Please report
 what you see.
 
+### macOS
+
+The key is **Control+Option+M**. macOS asks for two permissions:
+
+- **Microphone,** at the first dictation. Without it MicFloat hears nothing.
+- **Accessibility,** at the first paste. MicFloat needs it to press Command+V for
+  you. Without it the text is only copied, and you paste it yourself. You find
+  the switch in **System Settings > Privacy & Security > Accessibility**.
+
+Good to know:
+
+- **After an update** macOS may ask for both again, as it cannot tell that the new
+  version is the same app. If pasting stays off although the switch is on, take
+  MicFloat off that list, and allow it again.
+- **From a terminal:** a dictation that you start with the command `micfloat`
+  uses the permissions of the terminal, not those of MicFloat.
+- **Another key:** write a line such as `key = "Control+Option+D"` under `[shortcut]`
+  in `~/Library/Application Support/micfloat/settings.toml`, then switch the
+  shortcut off and on in MicFloat's General page.
+- **If something goes wrong,** look into `~/Library/Logs/micfloat/micfloat.log`.
+  It holds messages of the program, never what you said nor your key. An answer
+  of Speechmatics that reports an error, or a faulty line of your settings file,
+  can be quoted there.
+
+Every change is built and tested on a Mac of GitHub, with the installer. No one
+has dictated with it on a real Mac yet. Please report what you see.
+
 ## First steps
 
-1. Open **MicFloat** from the app menu or the Start menu.
+1. Open **MicFloat** from the app menu, the Start menu, or on a Mac with a double
+   click on it in `~/Applications`.
 2. On the **Models** page, download a model. Moonshine base is the one to
    start with.
 3. Click into any text field, hold **Meta+M** (the Super or Windows key with
    M), speak, and let go. The text appears there. On Windows the key is
-   **Ctrl+Alt+M**.
+   **Ctrl+Alt+M**, on a Mac **Control+Option+M**.
 
-The first time, a Wayland desktop asks you to allow the key and the pasting. The
-other pages of MicFloat let you change the key, turn pasting off (the text is
+The first time, a Wayland desktop asks you to allow the key and the pasting, and
+macOS asks for the microphone and Accessibility. The other pages of MicFloat let you change the key, turn pasting off (the text is
 then only copied), fix words that it keeps writing wrong, and change the look
 of the pill.
 
@@ -269,7 +341,8 @@ The list of models is built into MicFloat, so it is there without the
 internet. A model is downloaded from Hugging Face only when you press
 Download, in the form made for sherpa-onnx, and is kept in
 `~/.local/share/micfloat/models`, on Windows in
-`%LOCALAPPDATA%\micfloat\models`. Every file is checked against the size and
+`%LOCALAPPDATA%\micfloat\models`, on a Mac in
+`~/Library/Application Support/micfloat/models`. Every file is checked against the size and
 the SHA-256 that MicFloat knows for it.
 
 What the licences ask of you: MIT and CC-BY-4.0 let you use a model for
@@ -321,9 +394,13 @@ cargo build --release
 .\install.ps1    # installs target\release\micfloat.exe
 ```
 
+On a Mac you need Rust and Apple's command line tools
+(`xcode-select --install`). The commands are those of Linux, from `git clone` to
+`sh install.sh`, which makes the app out of the program and installs it.
+
 ## What it needs to run
 
-On Windows, nothing but Windows itself.
+On Windows and macOS, nothing but the system itself.
 
 On Linux, these shared libraries. Most desktops have all of them already, and
 the .deb and the .rpm ask the package manager for them.
