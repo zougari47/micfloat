@@ -124,7 +124,10 @@ function Test-Everything($Shell) {
     Write-Host '::endgroup::'
 
     Write-Host "::group::${Shell}: the Start menu, the helper and the log"
+    # The Start menu has no terminal, but this script has one.
+    $env:MICFLOAT_ON_ITS_OWN = '1'
     Invoke-Item $Link
+    $env:MICFLOAT_ON_ITS_OWN = $null
     for ($n = 0; $n -lt 100 -and @(Get-Running).Count -lt 2; $n++) { Start-Sleep -Milliseconds 200 }
     Assert 'the Settings opened and started the helper' (@(Get-Running).Count -eq 2 -and (Get-Status) -eq 0)
     $log = Get-Content "$Data\micfloat.log" -Raw
