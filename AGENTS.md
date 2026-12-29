@@ -1,36 +1,39 @@
 # MicFloat
 
-Dictation app for Linux: the user holds a key and speaks, and the text is pasted into the focused app. One Rust program: iced for the windows, sherpa-onnx for speech recognition on the computer, D-Bus portals or X11 for the key and for pasting. It runs on three kinds of Linux desktop (see Desktops); Windows and Mac come later.
+Dictation app for Linux and Windows: the user holds a key and speaks, and the text is pasted into the focused app. One Rust program: iced for the windows, sherpa-onnx for speech recognition on the computer, and for the key and for pasting D-Bus portals or X11 on Linux, Win32 on Windows. It runs on three kinds of Linux desktop (see Desktops) and on Windows (see Windows); Mac comes later.
 
 ## Commands
 
 - `cargo test` and `cargo build` are the whole safety net, together with running the program.
 - When `.cargo/limited.sh` exists, run every cargo command through it (`.cargo/limited.sh cargo test`), one build at a time, and a release build with `-j 1`. `.cargo/` holds per-machine build limits for a weak laptop and stays out of git.
 - Keep `target/`: a cold build compiles about 430 crates, and the build script of `sherpa-onnx-sys` downloads the speech library into `target/sherpa-onnx-prebuilt/`.
+- A PC with Linux cannot build the Windows version. GitHub does it for a pull request (see Windows), so read the code of `src/windows/` twice before a push.
 - Format new code by hand, like the code around it. The tree was never run through rustfmt, so `cargo fmt` rewrites lines all over it.
 
 ## One program, several processes
 
-`src/main.rs` picks the role from the arguments. The roles start each other through `linux::program()`, the path that `main` works out at the start. Use it for every new spawn: once an update has replaced the program file, `std::env::current_exe()` names a deleted file.
+`src/main.rs` picks the role from the arguments. The roles start each other through `platform::program()`, the path that `main` works out at the start. Use it for every new spawn: once an update has replaced the program file, `std::env::current_exe()` names a deleted file.
 
 | Arguments | Role |
 |---|---|
 | none | One dictation: pill, microphone, text, paste. A second launch finishes the first |
 | `settings [page]` | The Settings window |
 | `helper`, `helper status`, `helper stop` | The helper that waits in the background for the key and starts and finishes dictations |
-| `serve-clipboard` | Internal: owns the clipboard after the dictation has ended |
+| `serve-clipboard` | Internal: owns the clipboard after the dictation has ended. Windows needs no such process |
 | `paste`, `transcribe <wav> [threads]` | For testing without a microphone |
 
-Each role stays single through a lock and a socket in `$XDG_RUNTIME_DIR` (`src/linux/instance.rs`).
+Each role stays single through a lock and a socket in `$XDG_RUNTIME_DIR` (`src/linux/instance.rs`), on Windows through a lock file and a named pipe (`src/windows/instance.rs`).
 
-A helper that outlives an update starts the new program for each dictation, but is itself still the old version. `install.sh` therefore starts a running helper again after it replaces the program. A package cannot do that, as it has no scripts: the README tells the user to log out and in.
+A helper that outlives an update starts the new program for each dictation, but is itself still the old version. `install.sh` and `install.ps1` therefore start a running helper again after they replace the program. A package cannot do that, as it has no scripts: the README tells the user to log out and in.
 
 ## Layout
 
 Every file starts with a `//!` comment that says what it is for.
 
-- `src/linux/` holds all platform code: the pill, the portals, the clipboard, autostart, the single-instance files, and the places of the user's files. `src/linux/x11/` is the X11 way of doing what the files next to it do the Wayland way. The rest of `src/` stays free of platform code, so that another platform is a sibling of this folder.
-- The pill is three files without platform code and one with. `src/pill_motion.rs` works out how the pill looks at every moment: it is told what happened and how much time has passed, asks no clock and knows no window, and its tests run it frame by frame. `src/meter.rs` moves the bars and `src/pill_look.rs` draws. `src/linux/pill.rs` only makes the surface, tells the time and takes the clicks; `src/linux/x11/pill.rs` does the same with an X11 window, and a pill for another platform reuses the rest as well. With `smooth_animations = false` under `[pill]` the pill is what it was before it could move, pixel for pixel: keep that when the motion changes.
+- `main.rs` calls the folder of the platform that it is built for `platform`: `src/linux/` or `src/windows/`. Both offer the same names, and the rest of `src/` uses only those. A name that is new in one has to come into the other, also where it has nothing to do there (`src/windows/clipboard_server.rs`). Mac becomes a third sibling.
+- `src/linux/` holds all platform code of Linux: the pill, the portals, the clipboard, autostart, the single-instance files, and the places of the user's files. `src/linux/x11/` is the X11 way of doing what the files next to it do the Wayland way. The rest of `src/` stays free of platform code.
+- `src/windows/` holds that of Windows: see Windows below.
+- The pill is four files without platform code and one with. `src/pill_motion.rs` works out how the pill looks at every moment: it is told what happened and how much time has passed, asks no clock and knows no window, and its tests run it frame by frame. `src/meter.rs` moves the bars and `src/pill_look.rs` draws. `src/pill_window.rs` is what the pills that are plain windows share: the picture, the place on the screen and what a click means. `src/linux/pill.rs` only makes the surface, tells the time and takes the clicks; `src/linux/x11/pill.rs` and `src/windows/pill.rs` do the same with a window, and a pill for Mac reuses the rest as well. With `smooth_animations = false` under `[pill]` the pill is what it was before it could move, pixel for pixel: keep that when the motion changes.
 - `src/settings_window/`: one file per page in `pages/`. What a page knows and does lives next to it (`library.rs`, `model_list.rs`, `key_form.rs`, `pill_form.rs`, `word_list.rs`) and is tested without a window.
 - `src/models/`: the speech models. `catalogue.rs` is the list, built into the program: there is no list from the internet. `languages.rs` names the languages, and `mod.rs` knows what is on the disk. See Models below.
 - `src/helper/`: the helper. `presses.rs` decides what a press means, with no clock and no process in it.
@@ -71,6 +74,20 @@ Every file starts with a `//!` comment that says what it is for.
 - iced's windows go to X11 only where `WAYLAND_DISPLAY` is not set. There they load `libX11`, `libX11-xcb`, `libxcb`, `libXcursor`, `libXi` and `libxkbcommon-x11` while running, which `ldd` and the release workflow do not see: `check_libraries` in `install.sh` and "What it needs to run" in the README name them. `libX11` is also loaded at the start of every process, on Wayland too (`tiny-xlib` under `softbuffer` does it); the program goes on without it.
 - iced sizes an X11 window by `Xft.dpi`, and without it by the size that the screen claims to have. The pill takes `Xft.dpi` or 1.
 
+## Windows
+
+- `src/windows/mod.rs` has the places and the ways to start the other roles; `console.rs` the terminal; `log.rs` the log file; `key.rs` the hot key of the helper; `keyboard.rs` and `delivery.rs` the paste; `clipboard.rs` lends the text and puts back what was there; `pill.rs` is a layered window; `window.rs` gives the Settings window its icon and title bar; `instance.rs` and `pipe.rs` keep each role single; `autostart.rs` and `registry.rs` the start at login.
+- The program has no terminal of its own (`windows_subsystem`) and joins the one that it was started from. Without one, stderr goes to the log file: 256 KB, looked at when a program starts, with one old file kept. No message may hold dictated text or the online key, on either platform: errors of other crates can quote them, as `ureq` and `serde_json` do (`src/online/`). The panic hook writes the place and fixed words only. The speech library writes past the log.
+- The key is `RegisterHotKey`, not a keyboard hook, which sees everything that the user types.
+- A running .exe cannot be overwritten, but it can be renamed. `install.ps1` moves the old one aside and puts the new one at the same path, as `platform::program()` expects.
+- `MICFLOAT_ON_ITS_OWN` is internal: it tells a program not to join a terminal.
+- Every build needs `RUSTFLAGS=-C target-feature=+crt-static`, as the speech library is built that way. It stands in both workflows and in the README, not in a cargo config, because `.cargo/` is not in git.
+- `build.rs` puts `packaging/windows/micfloat.ico` and `micfloat.manifest` into the program. `icon.py` makes the icon from the logo.
+- `packaging/windows/pictures.ps1` takes pictures of the windows on GitHub's machine: the artifact `windows-pictures` of `test.yml`. Look at them after a change of a window. No test compares them.
+- `packaging/windows/try-installer.ps1` tries `install.ps1` and `uninstall.ps1` in Windows PowerShell 5.1 and in PowerShell 7, with a web server in the place of the release page. It changes the PATH and the Start menu of the user and refuses to run outside GitHub.
+- Both scripts have to work through `iex` in the user's terminal: everything in one block, no `exit` there, no setting left changed, plain ASCII. They never switch off or go around a protection of Windows. PowerShell makes an empty text out of `$null` for .NET, which .NET 9 takes as a value: use `[NullString]::Value` to remove a variable.
+- Never run for real: a dictation on a Windows PC, with a microphone, a real desktop and other apps; SmartScreen and Smart App Control; Windows 10; Windows on ARM; a terminal without administrator rights. GitHub's machine is a Windows Server where the user is an administrator. Treat a report as news.
+
 ## The app id
 
 The desktop knows the app as `com.alpha.micfloat`. The portal accepts that name only when an installed desktop file is called `com.alpha.micfloat.desktop` and its `Exec` finds the program. The name is written in `src/linux/mod.rs` (`APP_ID`), `src/linux/autostart.rs`, the file name in `packaging/linux/`, `packaging/linux/build-packages.sh`, `install.sh`, `uninstall.sh` and `.github/workflows/release.yml`: change all of them together.
@@ -86,7 +103,18 @@ The desktop knows the app as `com.alpha.micfloat`. The portal accepts that name 
 | Autostart of the helper | `~/.config/autostart/com.alpha.micfloat.helper.desktop`, written by the Settings window |
 | Locks, sockets, helper status | `$XDG_RUNTIME_DIR/micfloat*` |
 
-The XDG variables move these. `MICFLOAT_MODEL_DIR` names a model folder for tests (a folder named after a model of the catalogue is that model, any other is known by its files), `MICFLOAT_SPEECHMATICS_URL` another address for the online service, and `MICFLOAT_TIMING=1` prints startup timings.
+On Windows, where `src/windows/mod.rs` names them:
+
+| What | Where |
+|---|---|
+| Settings and Speechmatics key | `%APPDATA%\micfloat\` |
+| Speech models | `%LOCALAPPDATA%\micfloat\models\<id>\` |
+| Locks, helper status | `%LOCALAPPDATA%\micfloat\run\` |
+| Log | `%LOCALAPPDATA%\micfloat\micfloat.log`, `micfloat.old.log` |
+| Autostart of the helper | `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, value `MicFloat` |
+| Program | `%LOCALAPPDATA%\Programs\MicFloat\micfloat.exe` |
+
+The XDG variables move those of Linux. `MICFLOAT_MODEL_DIR` names a model folder for tests (a folder named after a model of the catalogue is that model, any other is known by its files), `MICFLOAT_SPEECHMATICS_URL` another address for the online service, and `MICFLOAT_TIMING=1` prints startup timings.
 
 ## Trying it on screen
 
@@ -99,11 +127,14 @@ Run `install.sh` and `uninstall.sh` for a test under `env -i` with a throwaway `
 ## Releases
 
 - The version is in `Cargo.toml`, and in the `micfloat` entry of `Cargo.lock`.
-- Pushing the tag `v<version>` runs `.github/workflows/release.yml`: it checks the tag against `Cargo.toml`, tests, builds on Ubuntu 22.04, packs the archive, builds the two packages, tries all three, and publishes `micfloat-<version>-x86_64-linux.tar.gz`, `micfloat_<version>_amd64.deb`, `micfloat-<version>-1.x86_64.rpm` and `SHA256SUMS`, which lists the three.
+- Pushing the tag `v<version>` runs `.github/workflows/release.yml`: it checks the tag against `Cargo.toml`, tests, builds on Ubuntu 22.04, packs the archive, builds the two packages and tries all three. Next to that `build-windows.yml` does the same for the zip. Only when both have passed, a last job publishes `micfloat-<version>-x86_64-linux.tar.gz`, `micfloat_<version>_amd64.deb`, `micfloat-<version>-1.x86_64.rpm`, `micfloat-<version>-x86_64-windows.zip` and `SHA256SUMS`, which lists the four. It is the only job that may write.
 - The names of the archive and of `SHA256SUMS` are in `env:` at the top of `release.yml` and at the top of `install.sh`. The names of the packages are in `packaging/linux/build-packages.sh`: the workflow asks it with `--names <version>`.
+- The name of the zip is in `env:` at the top of `build-windows.yml` and at the top of `install.ps1`.
+- The three jobs of `release.yml` have not run yet since the Windows build came in. Treat the next tag as their first real test.
 - The glibc of the runner that builds the release is written as `MIN_GLIBC` in `install.sh` and in the dependencies of both packages.
-- `.github/workflows/test.yml` runs `cargo test` on pull requests that change the code.
-- A new shared library that the program needs goes into five places: the README, `package_hint` in `install.sh`, the list of known libraries in `release.yml`, the apt packages of both workflows, and the dependencies of both packages at the top of `packaging/linux/build-packages.sh`.
+- `.github/workflows/test.yml` runs `cargo test` on both systems on pull requests that change the code, and calls `build-windows.yml`: its artifact `micfloat-<version>-x86_64-windows` is a zip to try on a PC, kept for 30 days.
+- `build-windows.yml` holds the list of the DLLs that the program may need, all parts of Windows. A new one has to be a part of Windows 10 too.
+- A new shared library that the program needs on Linux goes into five places: the README, `package_hint` in `install.sh`, the list of known libraries in `release.yml`, the apt packages of both workflows, and the dependencies of both packages at the top of `packaging/linux/build-packages.sh`.
 - `THIRD-PARTY-LICENSES.txt` holds the licences of what is inside the program and goes into the archive and both packages. `python3 packaging/third-party-licences.py` writes it: run it after every change of `Cargo.lock`, or both workflows fail. The C++ libraries inside sherpa-onnx are listed by hand in that script: look at them again when sherpa-onnx gets a new version.
 
 ### The packages
