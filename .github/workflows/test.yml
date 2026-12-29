@@ -19,10 +19,6 @@ on:
       - "THIRD-PARTY-LICENSES.txt"
       - ".github/workflows/test.yml"
       - ".github/workflows/build-windows.yml"
-  # While the Windows version is written there is no pull request yet. This
-  # goes away before the pull request of that branch is merged.
-  push:
-    branches: [windows]
 
 permissions:
   contents: read
