@@ -1,6 +1,6 @@
 # MicFloat
 
-Dictation app for Linux and Windows: the user holds a key and speaks, and the text is pasted into the focused app. One Rust program: iced for the windows, sherpa-onnx for speech recognition on the computer, and for the key and for pasting D-Bus portals or X11 on Linux, Win32 on Windows. It runs on three kinds of Linux desktop (see Desktops) and on Windows (see Windows). The version for macOS is begun and cannot dictate yet (see macOS).
+Dictation app for Linux and Windows: the user holds a key and speaks, and the text is pasted into the focused app. One Rust program: iced for the windows, sherpa-onnx for speech recognition on the computer, and for the key and for pasting D-Bus portals or X11 on Linux, Win32 on Windows. It runs on three kinds of Linux desktop (see Desktops) and on Windows (see Windows). The version for macOS is begun and has no pill yet (see macOS).
 
 ## Commands
 
@@ -90,7 +90,12 @@ Every file starts with a `//!` comment that says what it is for.
 
 ## macOS
 
-- `src/macos/` is a base only. The places, the single roles, the log, light or dark, the fonts and the start at login are there. The key, the clipboard, the paste and the pill are not: their files start with "A placeholder" and give a clear error.
+- The pill, the app bundle and the installer are missing: `src/macos/pill.rs` starts with "A placeholder" and gives a clear error, so there is no whole dictation yet.
+- The key is a Carbon hot key (`key.rs`), which needs no permission. Never use an event tap or a monitor: they see everything that the user types. Carbon works on the main thread only and needs its event loop, so `wait_for` runs that loop (`event_loop.rs`) while a key is taken.
+- `layout.rs` finds the place of a letter with the user's keyboard layout, on the main thread only: macOS ends a program that asks elsewhere.
+- The text for a paste is only promised to the clipboard. macOS asks for it when an app reads it, through a run loop: the main thread has to run its loop while a text is delivered, also under the pill.
+- Pressing Command+V needs the permission Accessibility. macOS asks once (`paste-question` next to the settings notes it); without a yes the text is copied. The permission belongs to the program that macOS holds responsible: see the top of `keyboard.rs`.
+- `tests/macos.rs` presses real keys on GitHub's machine. It says "NOT TESTED" where macOS does not let it.
 - `src/macos/mod.rs` takes three files of `src/linux/` with `#[path]` (`instance.rs`, `key_file.rs`, `leaving.rs`) and `src/windows/log.rs`. A shared file asks only the module around it (`super::`) for what differs, so keep it free of its own system.
 - Settings, online key and models are in `~/Library/Application Support/micfloat/`, the log in `~/Library/Logs/micfloat/`, the start at login in `~/Library/LaunchAgents/com.alpha.micfloat.helper.plist`.
 - Locks and sockets are in `run/` next to the settings, not in the temporary folder, where macOS deletes what nobody has touched for three days. The path of a socket may have 103 bytes: with a very long home they go to the temporary folder after all.
