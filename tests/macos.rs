@@ -241,18 +241,7 @@ fn a_text_is_pasted_into_textedit() {
     let old = "copied before";
     copy(old);
     let text = "Gr\u{fc}\u{df}e from the test";
-    let mut paste = home
-        .program("paste")
-        .stdin(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    paste.stdin.take().unwrap().write_all(text.as_bytes()).unwrap();
-    let output = paste.wait_with_output().unwrap();
-    let messages = String::from_utf8_lossy(&output.stderr);
-    say(&format!("(paste) {messages}"));
-    assert!(output.status.success());
-
+    let messages = paste(&home, text);
     if !can_press("a paste") {
         assert!(messages.contains("does not let MicFloat press keys"));
         assert!(messages.contains("Copied"));
@@ -262,13 +251,46 @@ fn a_text_is_pasted_into_textedit() {
     assert!(in_front, "TextEdit is not in front, but {}", front_app());
     assert!(messages.contains("Pasted"));
     assert_eq!(copied(), old);
+
+    // The user still holds the modifiers of the key, for longer than the
+    // program waits.
     let mut keyboard = Keyboard::new();
-    keyboard.down(COMMAND);
-    keyboard.down(S);
-    keyboard.up(S);
-    keyboard.up(COMMAND);
-    assert!(wait_until(|| read(&page) == text), "TextEdit has {:?}", read(&page));
-    say("a paste: TESTED with real keys");
+    keyboard.down(CONTROL);
+    keyboard.down(OPTION);
+    let start = Instant::now();
+    let messages = paste(&home, " and more");
+    let waited = start.elapsed();
+    keyboard.up(OPTION);
+    keyboard.up(CONTROL);
+    assert!(messages.contains("Pasted"));
+    // A second for the keys, and half a one until the clipboard is back.
+    assert!(waited >= Duration::from_millis(1500), "the held keys were not seen: {waited:?}");
+
+    for code in [COMMAND, S] {
+        keyboard.down(code);
+    }
+    for code in [S, COMMAND] {
+        keyboard.up(code);
+    }
+    let whole = format!("{text} and more");
+    assert!(wait_until(|| read(&page) == whole), "TextEdit has {:?}", read(&page));
+    say("a paste, also with held keys: TESTED with real keys");
+}
+
+/// Lets the program paste, and returns what it told.
+fn paste(home: &Home, text: &str) -> String {
+    let mut paste = home
+        .program("paste")
+        .stdin(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    paste.stdin.take().unwrap().write_all(text.as_bytes()).unwrap();
+    let output = paste.wait_with_output().unwrap();
+    let messages = String::from_utf8_lossy(&output.stderr).into_owned();
+    say(&format!("(paste) {messages}"));
+    assert!(output.status.success());
+    messages
 }
 
 fn wait_until(done: impl Fn() -> bool) -> bool {
