@@ -1,6 +1,6 @@
 # MicFloat
 
-Dictation app for Linux and Windows: the user holds a key and speaks, and the text is pasted into the focused app. One Rust program: iced for the windows, sherpa-onnx for speech recognition on the computer, and for the key and for pasting D-Bus portals or X11 on Linux, Win32 on Windows. It runs on three kinds of Linux desktop (see Desktops) and on Windows (see Windows); Mac comes later.
+Dictation app for Linux and Windows: the user holds a key and speaks, and the text is pasted into the focused app. One Rust program: iced for the windows, sherpa-onnx for speech recognition on the computer, and for the key and for pasting D-Bus portals or X11 on Linux, Win32 on Windows. It runs on three kinds of Linux desktop (see Desktops) and on Windows (see Windows). The version for macOS is begun and cannot dictate yet (see macOS).
 
 ## Commands
 
@@ -30,7 +30,7 @@ A helper that outlives an update starts the new program for each dictation, but 
 
 Every file starts with a `//!` comment that says what it is for.
 
-- `main.rs` calls the folder of the platform that it is built for `platform`: `src/linux/` or `src/windows/`. Both offer the same names, and the rest of `src/` uses only those. A name that is new in one has to come into the other, also where it has nothing to do there (`src/windows/clipboard_server.rs`). Mac becomes a third sibling.
+- `main.rs` calls the folder of the platform that it is built for `platform`: `src/linux/`, `src/windows/` or `src/macos/`. All offer the same names, and the rest of `src/` uses only those. A name that is new in one has to come into the others, also where it has nothing to do there (`src/windows/clipboard_server.rs`).
 - `src/linux/` holds all platform code of Linux: the pill, the portals, the clipboard, autostart, the single-instance files, and the places of the user's files. `src/linux/x11/` is the X11 way of doing what the files next to it do the Wayland way. The rest of `src/` stays free of platform code.
 - `src/windows/` holds that of Windows: see Windows below.
 - The pill is four files without platform code and one with. `src/pill_motion.rs` works out how the pill looks at every moment: it is told what happened and how much time has passed, asks no clock and knows no window, and its tests run it frame by frame. `src/meter.rs` moves the bars and `src/pill_look.rs` draws. `src/pill_window.rs` is what the pills that are plain windows share: the picture, the place on the screen and what a click means. `src/linux/pill.rs` only makes the surface, tells the time and takes the clicks; `src/linux/x11/pill.rs` and `src/windows/pill.rs` do the same with a window, and a pill for Mac reuses the rest as well. With `smooth_animations = false` under `[pill]` the pill is what it was before it could move, pixel for pixel: keep that when the motion changes.
@@ -88,6 +88,14 @@ Every file starts with a `//!` comment that says what it is for.
 - Both scripts have to work through `iex` in the user's terminal: everything in one block, no `exit` there, no setting left changed, plain ASCII. They never switch off or go around a protection of Windows. PowerShell makes an empty text out of `$null` for .NET, which .NET 9 takes as a value: use `[NullString]::Value` to remove a variable.
 - Never run for real: a dictation on a Windows PC, with a microphone, a real desktop and other apps; SmartScreen and Smart App Control; Windows 10; Windows on ARM; a terminal without administrator rights. GitHub's machine is a Windows Server where the user is an administrator. Treat a report as news.
 
+## macOS
+
+- `src/macos/` is a base only. The places, the single roles, the log, light or dark, the fonts and the start at login are there. The key, the clipboard, the paste and the pill are not: their files start with "A placeholder" and give a clear error.
+- `src/macos/mod.rs` takes three files of `src/linux/` with `#[path]` (`instance.rs`, `key_file.rs`, `leaving.rs`) and `src/windows/log.rs`. A shared file asks only the module around it (`super::`) for what differs, so keep it free of its own system.
+- Settings, online key and models are in `~/Library/Application Support/micfloat/`, the log in `~/Library/Logs/micfloat/`, the start at login in `~/Library/LaunchAgents/com.alpha.micfloat.helper.plist`.
+- Locks and sockets are in `run/` next to the settings, not in the temporary folder, where macOS deletes what nobody has touched for three days. The path of a socket may have 103 bytes: with a very long home they go to the temporary folder after all.
+- A PC with Linux cannot build this version. The job `macos` of `test.yml` does, on Apple Silicon. Nobody has run it on a real Mac.
+
 ## The app id
 
 The desktop knows the app as `com.alpha.micfloat`. The portal accepts that name only when an installed desktop file is called `com.alpha.micfloat.desktop` and its `Exec` finds the program. The name is written in `src/linux/mod.rs` (`APP_ID`), `src/linux/autostart.rs`, the file name in `packaging/linux/`, `packaging/linux/build-packages.sh`, `install.sh`, `uninstall.sh` and `.github/workflows/release.yml`: change all of them together.
@@ -132,7 +140,7 @@ Run `install.sh` and `uninstall.sh` for a test under `env -i` with a throwaway `
 - The name of the zip is in `env:` at the top of `build-windows.yml` and at the top of `install.ps1`.
 - The three jobs of `release.yml` have not run yet since the Windows build came in. Treat the next tag as their first real test.
 - The glibc of the runner that builds the release is written as `MIN_GLIBC` in `install.sh` and in the dependencies of both packages.
-- `.github/workflows/test.yml` runs `cargo test` on both systems on pull requests that change the code, and calls `build-windows.yml`: its artifact `micfloat-<version>-x86_64-windows` is a zip to try on a PC, kept for 30 days.
+- `.github/workflows/test.yml` runs `cargo test` on Linux, Windows and macOS on pull requests that change the code, and calls `build-windows.yml`: its artifact `micfloat-<version>-x86_64-windows` is a zip to try on a PC, kept for 30 days.
 - `build-windows.yml` holds the list of the DLLs that the program may need, all parts of Windows. A new one has to be a part of Windows 10 too.
 - A new shared library that the program needs on Linux goes into five places: the README, `package_hint` in `install.sh`, the list of known libraries in `release.yml`, the apt packages of both workflows, and the dependencies of both packages at the top of `packaging/linux/build-packages.sh`.
 - `THIRD-PARTY-LICENSES.txt` holds the licences of what is inside the program and goes into the archive and both packages. `python3 packaging/third-party-licences.py` writes it: run it after every change of `Cargo.lock`, or both workflows fail. The C++ libraries inside sherpa-onnx are listed by hand in that script: look at them again when sherpa-onnx gets a new version.
