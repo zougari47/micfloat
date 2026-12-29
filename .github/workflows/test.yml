@@ -204,6 +204,39 @@ jobs:
           echo "$answer"
           [[ "$answer" == "not running"* ]]
 
+      - name: Build the app
+        shell: bash
+        run: |
+          version="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)"
+          packaging/macos/build-app.sh target/debug/micfloat "$version" app
+          plutil -lint app/MicFloat.app/Contents/Info.plist
+          codesign --verify --strict --verbose=2 app/MicFloat.app
+          codesign --display --verbose=2 app/MicFloat.app
+          app/MicFloat.app/Contents/MacOS/micfloat helper status || [ $? -eq 1 ]
+
+      # The program may not promise to run on a macOS that the speech library
+      # does not know.
+      - name: Compare the oldest macOS of the app and of its libraries
+        shell: bash
+        run: |
+          plutil -extract LSMinimumSystemVersion raw app/MicFloat.app/Contents/Info.plist
+          find target -name '*.a' -path '*sherpa*' | while read -r library; do
+            echo "$(basename "$library"): $(otool -l "$library" | awk '$1 == "minos" { print $2 }' | sort -uV | tr '\n' ' ')"
+          done
+
+      # For a person to look at. No test compares them.
+      - name: Take pictures of the windows
+        timeout-minutes: 10
+        run: packaging/macos/pictures.sh app/MicFloat.app pictures
+
+      - name: Keep the pictures
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-pictures
+          path: pictures
+          retention-days: 5
+
   windows-zip:
     name: Windows zip
     uses: ./.github/workflows/build-windows.yml

@@ -1,4 +1,5 @@
 //! Presses real keys on a Mac: the key of the helper, and a paste into TextEdit.
+//! Clicks on the pill with a real pointer.
 //!
 //! These tests type, change the clipboard and leave TextEdit open. So they only
 //! run on GitHub's machine, or where `MICFLOAT_TYPE=1` allows it. macOS has to
@@ -18,9 +19,11 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use objc2_core_foundation::{CFDictionary, CFNumber, CFString, CGPoint, CGRect};
 use objc2_core_graphics::{
-    CGEvent, CGEventFlags, CGEventSource, CGEventSourceStateID, CGEventTapLocation,
-    CGPreflightPostEventAccess,
+    CGEvent, CGEventFlags, CGEventSource, CGEventSourceStateID, CGEventTapLocation, CGEventType,
+    CGMouseButton, CGPreflightPostEventAccess, CGRectMakeWithDictionaryRepresentation,
+    CGWindowListCopyWindowInfo, CGWindowListOption, kCGWindowBounds, kCGWindowOwnerPID,
 };
 
 const PATIENCE: Duration = Duration::from_secs(20);
@@ -275,6 +278,122 @@ fn a_text_is_pasted_into_textedit() {
     let whole = format!("{text} and more");
     assert!(wait_until(|| read(&page) == whole), "TextEdit has {:?}", read(&page));
     say("a paste, also with held keys: TESTED with real keys");
+}
+
+/// The pill in a home of its own, and what it tells.
+struct Pill {
+    process: Child,
+    lines: Receiver<String>,
+    _home: Home,
+}
+
+impl Pill {
+    /// Each state stays for three seconds. The settings are those of the
+    /// part `[pill]`.
+    fn start(name: &str, settings: &str) -> Self {
+        let home = Home::new(name);
+        let place = home.0.join("Library/Application Support/micfloat");
+        fs::create_dir_all(&place).unwrap();
+        fs::write(place.join("settings.toml"), format!("[pill]\n{settings}\n")).unwrap();
+        let mut process =
+            home.program("pill").arg("3").stdout(Stdio::piped()).spawn().unwrap();
+        let output = BufReader::new(process.stdout.take().unwrap());
+        let (tell, lines) = mpsc::channel();
+        thread::spawn(move || {
+            for line in output.lines().map_while(Result::ok) {
+                if tell.send(line).is_err() {
+                    return;
+                }
+            }
+        });
+        Self { process, lines, _home: home }
+    }
+
+    fn tells(&self, what: &str) -> bool {
+        let end = Instant::now() + PATIENCE;
+        loop {
+            let left = end.saturating_duration_since(Instant::now());
+            match self.lines.recv_timeout(left) {
+                Ok(line) if line == what => return true,
+                Ok(line) => say(&format!("(pill) {line}")),
+                Err(_) => return false,
+            }
+        }
+    }
+
+    /// Where its window is, counted from the top left of the screen.
+    fn place(&self) -> Option<CGRect> {
+        let list = CGWindowListCopyWindowInfo(CGWindowListOption::OptionOnScreenOnly, 0)?;
+        // SAFETY: macOS gives an array of dictionaries. Their keys are texts,
+        // the owner is a number, and the bounds are a dictionary. All of it
+        // lives as long as the list.
+        unsafe {
+            (0..list.count()).find_map(|index| {
+                let window = &*list.value_at_index(index).cast::<CFDictionary>();
+                let value = |key: &CFString| window.value((&raw const *key).cast());
+                let owner = value(kCGWindowOwnerPID).cast::<CFNumber>().as_ref()?;
+                if owner.as_i32() != Some(self.process.id() as i32) {
+                    return None;
+                }
+                let bounds = value(kCGWindowBounds).cast::<CFDictionary>().as_ref()?;
+                let mut place = CGRect::default();
+                CGRectMakeWithDictionaryRepresentation(Some(bounds), &mut place).then_some(place)
+            })
+        }
+    }
+}
+
+impl Drop for Pill {
+    fn drop(&mut self) {
+        let _ = self.process.kill();
+        let _ = self.process.wait();
+    }
+}
+
+fn click(x: f64, y: f64) {
+    let at = CGPoint { x, y };
+    let source = CGEventSource::new(CGEventSourceStateID::HIDSystemState);
+    for kind in [CGEventType::MouseMoved, CGEventType::LeftMouseDown, CGEventType::LeftMouseUp] {
+        let event =
+            CGEvent::new_mouse_event(source.as_deref(), kind, at, CGMouseButton::Left).unwrap();
+        CGEvent::post(CGEventTapLocation::HIDEventTap, Some(&event));
+        thread::sleep(Duration::from_millis(60));
+    }
+}
+
+#[test]
+fn the_pill_takes_clicks_and_leaves_the_keyboard_to_the_app_in_front() {
+    let _alone = alone();
+    if !may_type("the pill") {
+        return;
+    }
+    let opened = Command::new("open").args(["-a", "TextEdit"]).status().unwrap();
+    assert!(opened.success());
+    let is_in_front = || front_app().contains("TextEdit");
+    assert!(wait_until(is_in_front), "TextEdit is not in front, but {}", front_app());
+
+    let pill = Pill::start("click", "");
+    assert!(pill.tells("speaking"));
+    let place = pill.place().expect("the pill has no window");
+    say(&format!("the window of the pill is at {place:?}"));
+    assert!(is_in_front(), "the pill took the front from TextEdit: {}", front_app());
+    if !can_press("a click on the pill") {
+        return;
+    }
+    click(place.origin.x + place.size.width / 2.0, place.origin.y + place.size.height / 2.0);
+    assert!(pill.tells("finish 1"), "the first click did not count");
+    assert!(is_in_front(), "a click took the front from TextEdit: {}", front_app());
+    drop(pill);
+
+    // Without room around the pill the cross is at the right edge of the window.
+    let pill = Pill::start("cross", "smooth_animations = false");
+    assert!(pill.tells("speaking"));
+    let place = pill.place().expect("the pill has no window");
+    click(place.origin.x + place.size.width - 12.0, place.origin.y + place.size.height / 2.0);
+    assert!(pill.tells("cancel"));
+    assert!(pill.tells("cancelled"));
+    assert!(is_in_front(), "the end took the front from TextEdit: {}", front_app());
+    say("clicks on the pill: TESTED with a real pointer");
 }
 
 /// Lets the program paste, and returns what it told.
