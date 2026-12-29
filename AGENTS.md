@@ -1,6 +1,6 @@
 # MicFloat
 
-Dictation app for Linux, Windows and macOS: the user holds a key and speaks, and the text is pasted into the focused app. One Rust program: iced for the windows, sherpa-onnx for speech recognition on the computer, and for the key and for pasting D-Bus portals or X11 on Linux, Win32 on Windows, Carbon and AppKit on macOS. It runs on three kinds of Linux desktop (see Desktops), on Windows (see Windows) and on Macs with Apple Silicon (see macOS). Nobody has dictated with it on a real Windows PC or Mac yet, and no release with a file for either is out.
+Dictation app for Linux, Windows and macOS: the user holds a key and speaks, and the text is pasted into the focused app. One Rust program: iced for the windows, sherpa-onnx for speech recognition on the computer, and for the key and for pasting D-Bus portals or X11 on Linux, Win32 on Windows, Carbon and AppKit on macOS. It runs on three kinds of Linux desktop (see Desktops), on Windows (see Windows) and on Macs with Apple Silicon (see macOS). Nobody has dictated with it on a real Windows PC or Mac yet. The release 1.0.0-rc3 was the first with a file for each.
 
 ## Commands
 
@@ -37,7 +37,7 @@ Every file starts with a `//!` comment that says what it is for.
 - `src/settings_window/`: one file per page in `pages/`. What a page knows and does lives next to it (`library.rs`, `model_list.rs`, `key_form.rs`, `pill_form.rs`, `word_list.rs`) and is tested without a window.
 - `src/models/`: the speech models. `catalogue.rs` is the list, built into the program: there is no list from the internet. `languages.rs` names the languages, and `mod.rs` knows what is on the disk. See Models below.
 - `src/helper/`: the helper. `presses.rs` decides what a press means, with no clock and no process in it.
-- `src/online/`: Speechmatics. It runs only when the settings say online; the model on the computer and the online service never stand in for each other.
+- `src/online/`: Speechmatics. It runs only when the settings say online; the model on the computer and the online service never stand in for each other. Each piece of speech goes up while the user speaks, on a thread of its own (`Work::Online` in `src/engine.rs`), and no piece is longer than 15 seconds. A service says which file it takes (`Provider::format`): WAV, or Ogg Opus (`opus.rs`), which is about an eighth of the size. Speechmatics gets Opus.
 - `vendor/softbuffer/` and `vendor/fontdb/`: patched copies of two crates, wired in by `[patch.crates-io]`. The `MICFLOAT.md` in each says why and when to delete it. The pill loads one font through `src/linux/fonts.rs`, not every font of the computer; the Settings window loads them all.
 - `assets/logo/micfloat.svg`: the logo, and the icon of the app. `src/settings_window/logo.rs` draws the two paths of this file in the colours of the window, so they may only use the commands M, L, C and Z, with absolute places. It is installed as `com.alpha.micfloat.svg`, the name that the desktop files ask for.
 - `assets/silero-vad/`: the voice detector, compiled into the program.
@@ -158,7 +158,7 @@ Run `install.sh` and `uninstall.sh` for a test under `env -i` with a throwaway `
 - The names of the archive and of `SHA256SUMS` are in `env:` at the top of `release.yml` and at the top of `install.sh`. The names of the packages are in `packaging/linux/build-packages.sh`: the workflow asks it with `--names <version>`.
 - The name of the zip is in `env:` at the top of `build-windows.yml` and at the top of `install.ps1`.
 - The name of the archive for the Mac is in `env:` at the top of `build-macos.yml` and at the top of `install.sh`. That workflow lets the program need only libraries from `/usr/lib` and `/System/Library/Frameworks`.
-- `release.yml` has not run yet since the builds for Windows and macOS came in. Treat the next tag as their first real test.
+- The release 1.0.0-rc3 was the first with the builds for Windows and macOS: all five files and `SHA256SUMS` are out.
 - The glibc of the runner that builds the release is written as `MIN_GLIBC` in `install.sh` and in the dependencies of both packages.
 - `.github/workflows/test.yml` runs `cargo test` on Linux, Windows and macOS on pull requests that change the code, and calls `build-windows.yml` and `build-macos.yml`: their artifacts `micfloat-<version>-x86_64-windows` and `micfloat-<version>-aarch64-macos` are there to try on a real computer, kept for 30 days.
 - `build-windows.yml` holds the list of the DLLs that the program may need, all parts of Windows. A new one has to be a part of Windows 10 too.
@@ -174,7 +174,7 @@ Run `install.sh` and `uninstall.sh` for a test under `env -i` with a throwaway `
 - The file that starts the helper at login names the program that opened the Settings window last, as that window writes it again (`watch` in `src/helper/remote.rs`). So it follows a user who changes from `install.sh` to a package or back. A copy from `install.sh` wins over a package in the app menu: both scripts say so when they see `/usr/bin/micfloat`.
 - Inside a package the version `1.1.0-rc1` is `1.1.0~rc1`, which dpkg and rpm put before `1.1.0`. The file names keep the hyphen: GitHub does not keep a tilde in the name of a release file.
 - The workflow installs the .deb on the runner, reads the .rpm there, and installs each package in a container of Debian 12, Ubuntu 24.04, Fedora and openSUSE Tumbleweed, without what it only recommends: the program has to answer `helper status` there.
-- The script and the package steps of the workflow were written on a PC without `dpkg-deb` and `rpmbuild`, and ran there only with stand-ins for these tools. Until a release with packages has been published, treat its run on GitHub as their first real test.
+- The script and the package steps of the workflow were written on a PC without `dpkg-deb` and `rpmbuild`, and ran there only with stand-ins for these tools. The release 1.0.0-rc3 was the first where they ran with the real tools.
 
 ## Writing
 
