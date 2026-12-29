@@ -1,4 +1,4 @@
-# Runs the tests of a pull request, on Linux and on Windows, and builds the zip
+# Runs the tests of a pull request, on Linux, Windows and macOS, and builds the zip
 # for Windows, so that it can be tried on a real PC. The release program for
 # Linux is built by release.yml only, when a version tag is pushed.
 name: Tests
@@ -19,6 +19,10 @@ on:
       - "THIRD-PARTY-LICENSES.txt"
       - ".github/workflows/test.yml"
       - ".github/workflows/build-windows.yml"
+  # While the Mac version is written there is no pull request yet. This goes
+  # away before there is one.
+  push:
+    branches: [mac]
 
 permissions:
   contents: read
@@ -155,6 +159,50 @@ jobs:
           name: windows-pictures
           path: pictures
           retention-days: 5
+
+  macos:
+    name: cargo test on macOS
+    # A Mac with Apple Silicon.
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Install Rust
+        id: rust
+        run: |
+          rustup toolchain install stable --profile minimal --no-self-update
+          rustup default stable
+          echo "version=$(rustc --version | cut -d ' ' -f 2)" >> "$GITHUB_OUTPUT"
+
+      - name: Reuse the compiled dependencies of an earlier run
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            target
+          key: tests-${{ runner.os }}-rust-${{ steps.rust.outputs.version }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: |
+            tests-${{ runner.os }}-rust-${{ steps.rust.outputs.version }}-
+
+      - name: Run the tests
+        run: cargo test --locked
+
+      # The tests are a program of their own. This is the one that users get.
+      - name: Build the program
+        run: cargo build --locked
+
+      # No helper runs here, so the answer is "not running", with exit code 1.
+      - name: Ask the program something
+        shell: bash
+        run: |
+          answer="$(target/debug/micfloat helper status)" || [ $? -eq 1 ]
+          echo "$answer"
+          [[ "$answer" == "not running"* ]]
 
   windows-zip:
     name: Windows zip
