@@ -20,6 +20,7 @@ use std::sync::{Arc, Mutex};
 use super::Wake;
 use super::event_loop::on_main_thread;
 use super::layout;
+use super::opening;
 
 #[derive(Debug, PartialEq)]
 pub enum Problem {
@@ -361,7 +362,12 @@ impl Taken {
                 &mut taken.hot_key,
             )
         };
-        if status == NO_ERROR { Ok(taken) } else { Err(status) }
+        if status != NO_ERROR {
+            return Err(status);
+        }
+        // The loop that brings the key runs from now on, and brings this too.
+        opening::listen();
+        Ok(taken)
     }
 }
 

@@ -5,15 +5,17 @@
 //! macOS reads the file at login. Nobody asks it to start the helper earlier:
 //! the Settings window does that itself.
 //!
-//! The file names the program that wrote it. Once there is an app bundle, that
-//! is `MicFloat.app/Contents/MacOS/micfloat` in the place of the app. It must
-//! not be a program outside the bundle: macOS would not know it as MicFloat,
-//! and would ask for no microphone. `AssociatedBundleIdentifiers` with the id
-//! of the app then makes the System Settings show its name and icon.
+//! The file names the program that wrote it. From the app that is
+//! `MicFloat.app/Contents/MacOS/micfloat` in the place of the app. A program
+//! outside the bundle works less well: macOS does not know it as MicFloat, and
+//! it cannot ask for the microphone. `AssociatedBundleIdentifiers` with the id
+//! of the app makes the System Settings show its name and icon.
 
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+
+use super::APP_ID;
 
 /// The name of the agent for macOS, and of its file.
 const LABEL: &str = "com.alpha.micfloat.helper";
@@ -71,6 +73,8 @@ fn agent(program: &Path) -> Option<String> {
 <dict>
 	<key>Label</key>
 	<string>{LABEL}</string>
+	<key>AssociatedBundleIdentifiers</key>
+	<string>{APP_ID}</string>
 	<key>ProgramArguments</key>
 	<array>
 		<string>{program}</string>

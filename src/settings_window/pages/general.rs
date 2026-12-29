@@ -3,7 +3,7 @@ use iced::{Color, Element, Length, alignment};
 
 use super::{Context, Page};
 use crate::helper::status::Status;
-use crate::platform::key;
+use crate::platform::{self, key};
 use crate::settings::{Settings, ShortcutMode};
 use crate::settings_window::widgets::{self, Choice, Role};
 use crate::settings_window::{Message, ShortcutAction, look};
@@ -101,8 +101,11 @@ fn view(context: &Context) -> Element<'static, Message> {
                 toggle_paste,
             )],
         ),
-        widgets::heading(look, "Keyboard shortcut"),
     ];
+    if context.settings.paste_automatically && let Some(note) = platform::paste_note() {
+        parts.push(widgets::line(note, look.faint));
+    }
+    parts.push(widgets::heading(look, "Keyboard shortcut"));
     let switch = widgets::toggle_row(
         look,
         "Use a keyboard shortcut",

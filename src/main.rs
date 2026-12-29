@@ -68,6 +68,8 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     let result = match args[..] {
+        // A double click on the app of macOS.
+        [] if platform::opened_as_app() => settings_window::run(None),
         [] => dictate(),
         ["settings"] => settings_window::run(None),
         // Opens on the named page, for example `settings models`.

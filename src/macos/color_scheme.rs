@@ -16,7 +16,7 @@ const NAME: &str = "AppleInterfaceStyle";
 
 /// What the Settings window says of the colour Auto of the pill.
 pub const AUTO: &str =
-    "Auto follows your desktop: cream when it is light, graphite when it is dark.";
+    "Auto follows macOS: cream when it is light, graphite when it is dark.";
 
 /// How often `watch` looks.
 const WATCH_INTERVAL: Duration = Duration::from_secs(1);

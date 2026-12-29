@@ -208,7 +208,7 @@ fn asked_file() -> Option<PathBuf> {
 
 /// Whether the user has allowed it. With `ask`, macOS shows its question if
 /// not.
-fn is_allowed(ask: bool) -> bool {
+pub(super) fn is_allowed(ask: bool) -> bool {
     // SAFETY: the name is set by the system and never changes. The dictionary
     // lives through the call.
     let trusted = unsafe {

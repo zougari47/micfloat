@@ -16,6 +16,8 @@ use objc2_core_foundation::{
     CFRunLoopRunResult, CFRunLoopSource, kCFFileDescriptorReadCallBack, kCFRunLoopDefaultMode,
 };
 
+use super::opening;
+
 /// How often to look when macOS cannot watch the descriptors.
 const LOOK: Duration = Duration::from_millis(100);
 
@@ -105,7 +107,9 @@ fn next_event(patience: Option<Duration>) -> bool {
         unsafe {
             match ReceiveNextEvent(0, null(), seconds, 1, &mut event) {
                 NO_ERROR => {
-                    SendEventToEventTarget(event, GetEventDispatcherTarget());
+                    if !opening::hand_over(event) {
+                        SendEventToEventTarget(event, GetEventDispatcherTarget());
+                    }
                     ReleaseEvent(event);
                     true
                 }

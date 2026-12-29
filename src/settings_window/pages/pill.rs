@@ -402,6 +402,8 @@ mod tests {
     fn the_note_explains_auto_only_while_auto_is_chosen() {
         assert!(note(PillColor::Auto).starts_with(if cfg!(windows) {
             "Auto follows Windows"
+        } else if cfg!(target_os = "macos") {
+            "Auto follows macOS"
         } else {
             "Auto follows your desktop"
         }));

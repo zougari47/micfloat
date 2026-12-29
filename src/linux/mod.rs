@@ -128,6 +128,23 @@ pub fn app_window() -> PlatformSpecific {
 /// the desktop finds the icon through the desktop file.
 pub fn dress_window(_window: &dyn Window) {}
 
+/// Whether the user opened the program as an app, which shows the Settings.
+/// The app menu says itself which of the two it wants.
+pub fn opened_as_app() -> bool {
+    false
+}
+
+/// Whether the system lets this program hear the microphone. Only macOS has a
+/// permission that has to be asked for.
+pub fn may_record(_on_question: impl Fn()) -> Result<(), String> {
+    Ok(())
+}
+
+/// What the Settings say below the switch for pasting. Nothing here.
+pub fn paste_note() -> Option<&'static str> {
+    None
+}
+
 /// Opens the Settings window on the given page, as a program of its own that
 /// stays when this one ends.
 pub fn open_settings(page: &str) -> io::Result<()> {

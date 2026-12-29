@@ -23,7 +23,10 @@ mod layout;
 pub mod leaving;
 #[path = "../windows/log.rs"]
 mod log;
+mod microphone;
+mod opening;
 pub mod pill;
+mod window;
 
 use std::ffi::{CString, OsString};
 use std::fs::{self, DirBuilder, OpenOptions};
@@ -40,7 +43,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::thread;
 use std::time::Duration;
 
-use iced::window::{Window, settings::PlatformSpecific};
+use iced::window::settings::PlatformSpecific;
 
 /// The name of the app for the system. The app bundle has to have the same.
 pub const APP_ID: &str = "com.alpha.micfloat";
@@ -50,9 +53,20 @@ pub fn app_window() -> PlatformSpecific {
     PlatformSpecific::default()
 }
 
-/// Does for the open Settings window what iced leaves undone. Nothing here:
-/// the icon and the name come from the app bundle.
-pub fn dress_window(_window: &dyn Window) {}
+pub use microphone::may_record;
+pub use opening::opened_as_app;
+pub use window::dress_window;
+
+/// What the Settings say below the switch for pasting: whether macOS lets
+/// MicFloat press the keys. This only looks and asks the user nothing.
+pub fn paste_note() -> Option<&'static str> {
+    Some(if keyboard::is_allowed(false) {
+        "macOS lets MicFloat paste."
+    } else {
+        "macOS does not let MicFloat paste yet, so the text is only copied. Allow it in System \
+         Settings under Privacy & Security, Accessibility."
+    })
+}
 
 /// What to say when `models_dir` finds no place, to a user and in a terminal.
 pub const NO_HOME: &str = "There is no home directory to keep models in.";
