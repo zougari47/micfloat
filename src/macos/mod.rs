@@ -2,8 +2,8 @@
 //! `windows`. It offers the same names to the code outside it.
 //!
 //! What is plain Unix, or knows no system at all, is used from those two
-//! folders and not written again. The clipboard, the paste and the pill
-//! are not there yet: look for "A placeholder" at the top of a file.
+//! folders and not written again. The pill is not there yet: look for "A
+//! placeholder" at the top of a file.
 
 pub mod autostart;
 pub mod clipboard;
@@ -300,7 +300,13 @@ fn poll(descriptors: &[RawFd], patience: Option<Duration>) -> bool {
 
 /// Ends the process at once. The usual exit runs the C++ destructors of the
 /// speech library, which is not safe while its threads may still be working.
+///
+/// The helper calls this in a signal handler, where nothing but `_exit` is
+/// safe. It never pastes, so it has nothing to wait for.
 pub fn quit(code: i32) -> ! {
+    if keyboard::has_worked() {
+        keyboard::settle();
+    }
     // SAFETY: `_exit` takes any status and never returns.
     unsafe { libc::_exit(code) }
 }
