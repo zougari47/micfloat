@@ -84,6 +84,18 @@ jobs:
         if: ${{ inputs.release }}
         run: cargo test --locked
 
+      # They leave a folder where MicFloat keeps its data, and the trial of the
+      # installer wants a PC that never had MicFloat.
+      - name: Take away what the tests left
+        if: ${{ inputs.release }}
+        shell: pwsh
+        run: |
+          $data = "$env:LOCALAPPDATA\micfloat"
+          if (Test-Path $data) {
+            Get-ChildItem $data -Recurse -Force | Select-Object Length, FullName
+            Remove-Item $data -Recurse -Force
+          }
+
       - name: Build the release program
         run: cargo build --release --locked
 
