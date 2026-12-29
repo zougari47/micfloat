@@ -1,5 +1,6 @@
 # Runs the tests of a pull request, on Linux, Windows and macOS, and builds the zip
-# for Windows, so that it can be tried on a real PC. The release program for
+# for Windows and the archive for macOS, so that they can be tried on a real
+# computer. The release program for
 # Linux is built by release.yml only, when a version tag is pushed.
 name: Tests
 
@@ -14,11 +15,14 @@ on:
       - "Cargo.lock"
       - "build.rs"
       - "packaging/**"
+      - "install.sh"
+      - "uninstall.sh"
       - "install.ps1"
       - "uninstall.ps1"
       - "THIRD-PARTY-LICENSES.txt"
       - ".github/workflows/test.yml"
       - ".github/workflows/build-windows.yml"
+      - ".github/workflows/build-macos.yml"
   # While the Mac version is written there is no pull request yet. This goes
   # away before there is one.
   push:
@@ -240,3 +244,7 @@ jobs:
   windows-zip:
     name: Windows zip
     uses: ./.github/workflows/build-windows.yml
+
+  macos-archive:
+    name: macOS archive
+    uses: ./.github/workflows/build-macos.yml
