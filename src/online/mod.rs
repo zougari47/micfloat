@@ -111,7 +111,7 @@ fn agent(https_only: bool, patience: Patience) -> Agent {
 
 /// What went wrong with a request, as any service reports it.
 fn failure(error: ureq::Error) -> Failure {
-    use ureq::ErrorKind::{ConnectionFailed, Dns, Io, ProxyConnect};
+    use ureq::ErrorKind::{BadHeader, ConnectionFailed, Dns, Io, ProxyConnect};
     match error {
         ureq::Error::Status(401 | 403, _) => Failure::KeyRefused,
         ureq::Error::Status(code, response) => {
@@ -123,6 +123,9 @@ fn failure(error: ureq::Error) -> Failure {
         }
         ureq::Error::Transport(error) => match error.kind() {
             Dns | ConnectionFailed | Io | ProxyConnect => Failure::NoConnection(error.to_string()),
+            // The words of this error quote the header, and one of them holds
+            // the key: a key with a line break in it cannot be sent.
+            BadHeader => Failure::Failed("a line of the request or the answer was not valid".into()),
             _ => Failure::Failed(error.to_string()),
         },
     }
