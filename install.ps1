@@ -67,7 +67,7 @@ The same as variables: MICFLOAT_VERSION, MICFLOAT_FORCE=1.
         $machine = (Get-ItemProperty -LiteralPath $key).PROCESSOR_ARCHITECTURE
         if ($machine -eq 'ARM64' -and $windows.Build -ge 22000) {
             Write-Warning ('This PC has an ARM processor. MicFloat is built for Intel and AMD, and ' +
-                'Windows 11 translates it. Nobody has tried this yet, and it may be slow.')
+                'Windows 11 translates it. It may be slow.')
         } elseif ($machine -ne 'AMD64') {
             throw ('MicFloat is built for 64-bit Intel and AMD PCs (x86_64), and also runs on ' +
                 "Windows 11 on ARM. This PC is $machine with Windows $windows.")

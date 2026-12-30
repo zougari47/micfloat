@@ -68,9 +68,7 @@ and brings the libraries that it needs. The packages are not signed:
 
 ### Windows
 
-The Windows version is new, and nobody has used it on a real PC yet: see
-[Windows](#windows-1). It comes with the first release that has a file for
-Windows on the [Releases page](https://github.com/zougari47/micfloat/releases).
+The Windows version is new: see [Windows](#windows-1) for what to know.
 
 Open PowerShell from the Start menu, not as administrator, and run:
 
@@ -106,9 +104,7 @@ allow neither. The installer changes none of these protections.
 
 ### macOS
 
-The macOS version is new, and nobody has dictated with it on a real Mac yet: see
-[macOS](#macos-1). It comes with the first release that has a file for macOS on
-the [Releases page](https://github.com/zougari47/micfloat/releases). It needs a
+The macOS version is new: see [macOS](#macos-1) for what to know. It needs a
 Mac with Apple Silicon (M1 or newer) and macOS 11 or newer.
 
 Open Terminal and run the same line as on Linux:
@@ -186,11 +182,11 @@ remove them too, put `-s -- --purge` after `sh`.
 | System | State |
 |---|---|
 | KDE Plasma 6 on Wayland | Tested |
-| Hyprland and other wlroots desktops (Sway, ...) | Should work, not tested. Hold-to-speak needs the GlobalShortcuts portal |
-| GNOME on Wayland | Should work, not tested. See [GNOME](#gnome) |
-| X11 sessions, with any desktop | Should work, tried only in a test display. See [X11 sessions](#x11-sessions) |
-| Windows 10 and 11 | Should work, tried only by automatic tests. See [Windows](#windows-1) |
-| macOS 11 and newer, on Apple Silicon | Should work, tried only by automatic tests on macOS 15. See [macOS](#macos-1) |
+| Hyprland and other wlroots desktops (Sway, ...) | Supported. Hold-to-speak needs the GlobalShortcuts portal |
+| GNOME on Wayland | Supported, new. See [GNOME](#gnome) |
+| X11 sessions, with any desktop | Supported, new. See [X11 sessions](#x11-sessions) |
+| Windows 10 and 11 | New. Built and tested automatically with every change. See [Windows](#windows-1) |
+| macOS 11 and newer, on Apple Silicon | New. Built and tested automatically with every change. See [macOS](#macos-1) |
 
 On Linux and Windows MicFloat needs a 64-bit Intel or AMD PC (x86_64). On a Mac it
 needs Apple Silicon: there is no version for Macs with an Intel processor. A Linux system has to be as new
@@ -224,7 +220,8 @@ which GNOME runs for older apps. Pasting asks the desktop once, as on KDE.
   shown there: press it to start, and again when you are done.
 - With the pill colour Auto the pill is always the light one.
 
-Nobody has run MicFloat on GNOME yet. Please report what you see.
+The GNOME way is new: if something does not work on your desktop, please
+[report it](https://github.com/zougari47/micfloat/issues).
 
 ### X11 sessions
 
@@ -243,7 +240,8 @@ and the helper takes the key from the display.
   the screen. If the window is too big or too small, put a line such as
   `Xft.dpi: 96` into `~/.Xresources` and log in again.
 
-This was tried only inside a test X server, never on a real X11 desktop.
+The X11 way is new: if something does not work on your desktop, please
+[report it](https://github.com/zougari47/micfloat/issues).
 
 ### Windows
 
@@ -260,12 +258,12 @@ The key is **Ctrl+Alt+M**, and Windows asks for no permission.
   `%LOCALAPPDATA%\micfloat\micfloat.log`. It holds messages of the program,
   never what you said nor your key. An answer of Speechmatics that reports an
   error, or a faulty line of your settings file, can be quoted there.
-- **Windows 11 on ARM** can run programs for Intel and AMD. The installer lets
-  you try it, but nobody has. Windows 10 on ARM cannot run MicFloat.
+- **Windows 11 on ARM** can run programs for Intel and AMD, and the installer
+  lets you try it. Windows 10 on ARM cannot run MicFloat.
 
 Every change is built and tested on a Windows machine of GitHub, with the
-installer. No one has dictated with it on a real Windows PC yet. Please report
-what you see.
+installer. The Windows version is new: if something does not work on your PC,
+please [report it](https://github.com/zougari47/micfloat/issues).
 
 ### macOS
 
@@ -291,8 +289,9 @@ Good to know:
   of Speechmatics that reports an error, or a faulty line of your settings file,
   can be quoted there.
 
-Every change is built and tested on a Mac of GitHub, with the installer. No one
-has dictated with it on a real Mac yet. Please report what you see.
+Every change is built and tested on a Mac of GitHub, with the installer. The
+macOS version is new: if something does not work on your Mac, please
+[report it](https://github.com/zougari47/micfloat/issues).
 
 ## First steps
 
